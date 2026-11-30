@@ -337,8 +337,12 @@ function OrderScreen({
     } catch (e) { onError(e); } finally { setMoveBusy(false); }
   }
 
-  async function itemAction(id: string, kot_status: string) {
-    try { await posApi(`/api/pos/order-items/${id}`, { method: 'PATCH', body: JSON.stringify({ kot_status }) }); loadOrder(); }
+  async function itemAction(id: string, kot_status: string, reason?: string) {
+    try {
+      const r = await posApi<{ order_cancelled?: boolean }>(`/api/pos/order-items/${id}`, { method: 'PATCH', body: JSON.stringify({ kot_status, reason }) });
+      if (r.order_cancelled) { toast.success('All items removed — order cancelled, table is free'); onBack(); return; }
+      loadOrder();
+    }
     catch (e) { onError(e); }
   }
 
@@ -385,7 +389,7 @@ function OrderScreen({
                   <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_STYLE[l.kot_status])}>{l.kot_status}</span>
                   {l.kot_status === 'ready' && <Button size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => itemAction(l.id, 'served')}>Served</Button>}
                   {['new', 'preparing'].includes(l.kot_status) && (
-                    <button className="p-1 text-red-500" onClick={() => confirm(`Remove ${l.name}?`) && itemAction(l.id, 'cancelled')}><Trash2 className="w-4 h-4" /></button>
+                    <button className="p-1 text-red-500" onClick={() => { const why = prompt(`Why remove ${l.name}?`); if (why?.trim()) itemAction(l.id, 'cancelled', why.trim()); }}><Trash2 className="w-4 h-4" /></button>
                   )}
                 </div>
               ))}

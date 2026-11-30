@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { ChefHat, Home, LayoutGrid, Wallet } from 'lucide-react';
+import { ChefHat, ClipboardList, Home, LayoutGrid, Wallet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /**
@@ -15,6 +15,7 @@ export default function QuickNav({ dark = false, compact = false, onTables, clas
     { href: '/', label: 'Home', icon: Home },
     { href: '/pos', label: 'Tables', icon: LayoutGrid },
     { href: '/kitchen', label: 'Kitchen', icon: ChefHat },
+    { href: '/pos/kots', label: 'KOTs', icon: ClipboardList },
     { href: '/pos/dues', label: 'Dues', icon: Wallet },
   ];
   return (

@@ -27,8 +27,26 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ id:
     return bad('Served items can only be removed by an admin', 403);
   }
 
-  const { error } = await supabase.from('order_items').update({ kot_status: status }).eq('id', item.id);
+  const patch: Record<string, unknown> = { kot_status: status };
+  if (status === 'cancelled') {
+    const reason = (body?.reason ?? '').toString().trim();
+    if (!reason) return bad('Give a reason for cancelling');
+    Object.assign(patch, { cancel_reason: reason.slice(0, 200), cancelled_by: actor.staffId, cancelled_at: new Date().toISOString() });
+  }
+  const { error } = await supabase.from('order_items').update(patch).eq('id', item.id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  await notifyPos('kitchen');
-  return NextResponse.json({ ok: true });
+
+  // Nothing left on the bill → cancel the order too, so the table frees up.
+  let orderCancelled = false;
+  if (status === 'cancelled') {
+    const { count } = await supabase.from('order_items').select('id', { count: 'exact', head: true })
+      .eq('order_id', item.order_id).neq('kot_status', 'cancelled');
+    if (!count) {
+      await supabase.from('orders').update({ status: 'cancelled', cancel_reason: 'All items cancelled', cancelled_by: actor.staffId })
+        .eq('id', item.order_id).eq('status', 'open');
+      orderCancelled = true;
+    }
+  }
+  await Promise.all([notifyPos('kitchen'), orderCancelled ? notifyPos('order') : null]);
+  return NextResponse.json({ ok: true, order_cancelled: orderCancelled });
 }
