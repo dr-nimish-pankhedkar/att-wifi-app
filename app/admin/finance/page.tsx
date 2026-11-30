@@ -79,6 +79,15 @@ export default function FinanceDashboard() {
           <div>
             <h1 className="text-2xl font-bold">Finance dashboard</h1>
             <p className="text-sm text-muted-foreground">Sales from the POS, expenses entered in the app, and staff cost from salaries &amp; attendance.</p>
+            <button className="mt-1 text-sm underline text-amber-800" onClick={async () => {
+              const date = range.to;
+              try {
+                const res = await authFetch('/api/admin/reports/daily-sales', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date }) });
+                const j = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(j.error ?? 'Could not send');
+                toast.success(`Sales report for ${date} emailed`);
+              } catch (e) { toast.error((e as Error).message); }
+            }}>Email the daily sales report for {range.to} now</button>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {([['today', 'Today'], ['7d', '7 days'], ['month', 'This month'], ['last_month', 'Last month']] as [Preset, string][]).map(([k, l]) => (
