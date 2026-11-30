@@ -8,6 +8,8 @@ import AdminNav from '@/components/admin/AdminNav';
 import { createClient } from '@/lib/supabase/client';
 import { authFetch } from '@/lib/supabase/authFetch';
 import { cn } from '@/lib/utils';
+import OrdersTable, { downloadCsv } from '@/components/pos/OrdersTable';
+import type { OrderRow } from '@/lib/pos/types';
 
 interface Finance {
   period: { from: string; to: string; days: number };
@@ -88,6 +90,7 @@ export default function FinanceDashboard() {
                 toast.success(`Sales report for ${date} emailed`);
               } catch (e) { toast.error((e as Error).message); }
             }}>Email the daily sales report for {range.to} now</button>
+            <a href="#bills" className="mt-1 ml-4 text-sm underline text-amber-800">See bills ↓</a>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {([['today', 'Today'], ['7d', '7 days'], ['month', 'This month'], ['last_month', 'Last month']] as [Preset, string][]).map(([k, l]) => (
@@ -104,6 +107,7 @@ export default function FinanceDashboard() {
 
         {!data && <p className="text-muted-foreground">{loading ? 'Loading…' : ''}</p>}
         {data && <Body d={data} dim={loading} />}
+        {ready && <BillsSection defaultDate={range.to} />}
       </main>
     </div>
   );
@@ -265,5 +269,31 @@ function DailyChart({ rows }: { rows: { date: string; sales: number; expenses: n
       </div>
       <p className="text-xs text-muted-foreground mt-1">Tallest bar = {inr(max)} · tap or hover a bar for details</p>
     </div>
+  );
+}
+
+/** Order-wise bills for one day, right on the finance dashboard. */
+function BillsSection({ defaultDate }: { defaultDate: string }) {
+  const [date, setDate] = useState(defaultDate);
+  const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  useEffect(() => { setDate(defaultDate); }, [defaultDate]);
+  useEffect(() => {
+    let live = true;
+    setOrders(null);
+    authFetch(`/api/pos/orders?date=${date}`)
+      .then(async (res) => { const j = await res.json(); if (!res.ok) throw new Error(j.error ?? 'Could not load bills'); if (live) setOrders(j.orders); })
+      .catch((e) => toast.error((e as Error).message));
+    return () => { live = false; };
+  }, [date]);
+  return (
+    <section id="bills" className="mt-8 scroll-mt-4">
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <h2 className="text-lg font-bold mr-2">Bills</h2>
+        <input type="date" className="rounded-lg border px-2 py-1 text-sm" value={date} max={todayIST()} onChange={(e) => e.target.value && setDate(e.target.value)} />
+        <button className="rounded-lg border px-3 py-1.5 text-sm bg-white disabled:opacity-50" disabled={!orders?.length} onClick={() => orders && downloadCsv(orders, date)}>Download Excel (CSV)</button>
+        <a href="/admin/pos?tab=bills" className="text-sm underline text-muted-foreground ml-auto">Open in POS setup (reopen / resend bill)</a>
+      </div>
+      {orders === null ? <p className="text-sm text-muted-foreground">Loading bills…</p> : <OrdersTable orders={orders} />}
+    </section>
   );
 }
