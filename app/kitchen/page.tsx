@@ -97,6 +97,7 @@ export default function KitchenPage() {
     load();
     keepAwake();
     ctx();
+    setTimeout(() => setAudioReady(soundOn()), 300);
     const clock = setInterval(() => { setNow(Date.now()); keepAwake(); setAudioReady(soundOn()); }, 15000);
     const vis = () => { if (document.visibilityState === 'visible') { keepAwake(); load(); } };
     const touch = () => { ctx(); keepAwake(); setTimeout(() => setAudioReady(soundOn()), 50); };
@@ -161,11 +162,6 @@ export default function KitchenPage() {
           <QuickNav dark />
         </div>
         <div className="flex items-center gap-3 text-sm">
-          {!audioReady && (
-            <button className="rounded-full bg-amber-500 text-black px-3 py-1 font-semibold flex items-center gap-1" onClick={() => { ctx(); beep(); setTimeout(() => setAudioReady(soundOn()), 100); }}>
-              <VolumeX className="w-4 h-4" /> Tap to turn on sound
-            </button>
-          )}
           {lateCount > 0 && <span className="rounded-full bg-red-600 px-3 py-1 font-bold animate-pulse">⏰ {lateCount} late (over {alertMin} min)</span>}
           {!online && <span className="flex items-center gap-1 text-red-400"><CloudOff className="w-4 h-4" /> No internet — retrying</span>}
           <span className="text-white/50">{session.staff.name}</span>
@@ -173,6 +169,11 @@ export default function KitchenPage() {
         </div>
       </header>
 
+      {!audioReady && (
+        <p role="status" className="flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold px-4 py-2 text-sm">
+          <VolumeX className="w-4 h-4" /> Sound is always on. The browser just needs one touch anywhere on this screen to start it.
+        </p>
+      )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3">
         {cols.map((c) => {
           const list = tickets.filter((t) => stageOf(t) === c.key);
