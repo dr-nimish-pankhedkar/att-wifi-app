@@ -247,7 +247,7 @@ function MenuTab() {
 function ItemEditor({ item, menu, onClose, onSaved }: { item: Partial<MenuItem>; menu: Menu; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
     name: item.name ?? '', category_id: item.category_id ?? '', price: String(item.price ?? ''), short_code: item.short_code ?? '',
-    description: item.description ?? '', food_type: item.food_type ?? 'veg',
+    description: item.description ?? '', name_mr: item.name_mr ?? '', food_type: item.food_type ?? 'veg',
   });
   const [group, setGroup] = useState(item.variations?.[0]?.group_name ?? 'Preparation');
   const [vars, setVars] = useState<{ id?: string; name: string; price: string }[]>((item.variations ?? []).map((v) => ({ id: v.id, name: v.name, price: String(v.price) })));
@@ -362,6 +362,7 @@ function ItemEditor({ item, menu, onClose, onSaved }: { item: Partial<MenuItem>;
           </div>
         )}
 
+        <label className="text-sm">Name in Marathi (shown to staff on the order & kitchen screens)<input className={inp} value={f.name_mr} placeholder="उदा. कोल्ड कॉफी" onChange={(e) => setF({ ...f, name_mr: e.target.value })} /></label>
         <label className="text-sm">Description (optional)<textarea className={inp} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
 
         <div className="flex gap-2">

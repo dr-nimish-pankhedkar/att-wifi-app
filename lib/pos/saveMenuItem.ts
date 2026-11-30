@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface MenuItemInput {
-  name?: string; category_id?: string; price?: number; short_code?: string | null; description?: string | null;
+  name?: string; category_id?: string; price?: number; short_code?: string | null; description?: string | null; name_mr?: string | null;
   food_type?: 'veg' | 'nonveg' | 'egg'; sort_order?: number; active?: boolean; in_stock?: boolean;
   variation_group?: string;
   variations?: { id?: string; name: string; price: number }[];
@@ -16,6 +16,7 @@ export async function saveMenuItem(supabase: SupabaseClient, id: string | null, 
   if (b.name !== undefined) { const n = b.name.toString().trim(); if (!n) return { error: 'Name is required' }; row.name = n.slice(0, 120); }
   if (b.category_id !== undefined) row.category_id = b.category_id;
   if (b.short_code !== undefined) row.short_code = b.short_code?.toString().trim().slice(0, 30) || null;
+  if (b.name_mr !== undefined) row.name_mr = b.name_mr?.toString().trim().slice(0, 120) || null;
   if (b.description !== undefined) row.description = b.description?.toString().trim().slice(0, 500) || null;
   if (b.food_type !== undefined) { if (!['veg', 'nonveg', 'egg'].includes(b.food_type)) return { error: 'Invalid food type' }; row.food_type = b.food_type; }
   if (b.sort_order !== undefined) row.sort_order = Math.max(0, Math.floor(Number(b.sort_order) || 0));

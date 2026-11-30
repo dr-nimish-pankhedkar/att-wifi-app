@@ -263,7 +263,7 @@ function OrderScreen({
     const term = q.trim().toLowerCase();
     return menu.items.filter((i) =>
       (cat === 'all' || i.category_id === cat) &&
-      (!term || i.name.toLowerCase().includes(term) || (i.short_code ?? '').toLowerCase() === term));
+      (!term || i.name.toLowerCase().includes(term) || (i.name_mr ?? '').includes(q.trim()) || (i.short_code ?? '').toLowerCase() === term));
   }, [menu, cat, q]);
 
   const cartTotal = cart.reduce((s, l) => s + l.unit * l.qty, 0);
@@ -384,6 +384,7 @@ function OrderScreen({
                   <div className="flex-1 min-w-0">
                     <p className={cn('text-sm', l.kot_status === 'cancelled' && 'line-through text-muted-foreground')}>
                       {l.qty} × {l.name}{l.variation_name ? ` (${l.variation_name})` : ''}
+                      {(() => { const mr = menu?.items.find((m) => m.id === l.menu_item_id)?.name_mr; return mr ? <span className="block text-xs text-stone-600">{mr}</span> : null; })()}
                     </p>
                     {(l.addons.length > 0 || l.note) && (
                       <p className="text-xs text-muted-foreground truncate">{[l.addons.map((a) => a.name).join(', '), l.note].filter(Boolean).join(' · ')}</p>
@@ -405,7 +406,7 @@ function OrderScreen({
       <div className="sticky top-[57px] z-10 bg-stone-50 pt-2 pb-2 px-3 space-y-2">
         <div className="relative">
           <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search item or code"
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search item / मराठी / code"
             className="w-full rounded-lg border bg-white pl-9 pr-8 py-2 text-sm" />
           {q && <button className="absolute right-2 top-1/2 -translate-y-1/2" onClick={() => setQ('')}><X className="w-4 h-4" /></button>}
         </div>
@@ -427,6 +428,7 @@ function OrderScreen({
                 <span className={cn('h-1.5 w-1.5 rounded-full', i.food_type === 'veg' ? 'bg-green-600' : 'bg-red-600')} />
               </span>
               <p className="text-sm font-medium pr-4 leading-tight">{i.name}</p>
+              {i.name_mr && <p className="text-sm text-stone-700 leading-tight mt-0.5">{i.name_mr}</p>}
               <p className="text-xs text-muted-foreground mt-1">
                 {i.variations.length > 1 ? `from ${rupee(fromPrice(i, source))}` : rupee(fromPrice(i, source))}{!i.in_stock && ' · out of stock'}
               </p>
@@ -472,7 +474,7 @@ function OrderScreen({
                 <div className="flex items-start gap-3">
                   <span className="text-xl font-bold w-8 text-center shrink-0">{l.qty}×</span>
                   <div className="flex-1 min-w-0">
-                    <p className="text-base font-semibold leading-tight">{l.item.name}</p>
+                    <p className="text-base font-semibold leading-tight">{l.item.name}{l.item.name_mr && <span className="block text-sm font-normal text-stone-700">{l.item.name_mr}</span>}</p>
                     {l.variation_name && <p className={cn('text-sm', l.variation_name !== 'Regular' && 'font-semibold text-red-700')}>{l.variation_name}</p>}
                     {l.addons.length > 0 && <p className="text-sm text-muted-foreground">+ {l.addons.map((a) => a.name).join(', ')}</p>}
                     <input className="mt-1 w-full rounded border px-2 py-1 text-sm" placeholder="Note for kitchen (e.g. less spicy)" maxLength={200}
