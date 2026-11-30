@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { CloudOff, LogOut, VolumeX } from 'lucide-react';
+import { Check, CloudOff, LogOut, VolumeX } from 'lucide-react';
 import PosLogin from '@/components/pos/PosLogin';
 import QuickNav from '@/components/pos/QuickNav';
 import { usePosLive } from '@/lib/pos/useLive';
@@ -122,6 +122,19 @@ export default function KitchenPage() {
     if (Date.now() - lastRing.current >= 29000) { lastRing.current = Date.now(); alarm(); }
   }, [now, lateCount, live]);
 
+  /** Tick / untick one item while preparing. When every item is ticked the ticket moves to Ready by itself. */
+  async function toggleItem(i: TicketItem) {
+    const to: KotStatus = i.kot_status === 'ready' ? 'preparing' : 'ready';
+    setTickets((cur) => cur.map((x) => ({ ...x, items: x.items.map((y) => (y.id === i.id ? { ...y, kot_status: to, ready_at: to === 'ready' ? new Date().toISOString() : null } : y)) })));
+    try { await posApi(`/api/pos/order-items/${i.id}`, { method: 'PATCH', body: JSON.stringify({ kot_status: to }) }); }
+    catch (e) { toast.error((e as Error).message); load(); }
+  }
+
+  async function tickAll(t: Ticket) {
+    const todo = t.items.filter((i) => i.kot_status === 'preparing' || i.kot_status === 'new');
+    await Promise.all(todo.map((i) => toggleItem(i)));
+  }
+
   async function move(t: Ticket, kot_status: 'preparing' | 'ready' | 'served') {
     setTickets((cur) => cur.map((x) => x.key !== t.key ? x : {
       ...x, items: x.items.map((i) => ({ ...i, kot_status: (kot_status === 'served' ? (i.kot_status === 'ready' ? 'served' : i.kot_status) : kot_status) as KotStatus })),
@@ -183,17 +196,40 @@ export default function KitchenPage() {
                       </div>
                       <p className="text-xs text-stone-500">#{t.bill_no}{t.round > 1 ? ` · add-on KOT ${t.round}` : ''}{t.customer_name ? ` · ${t.customer_name}` : ''}</p>
                       <ul className="mt-2 space-y-1">
-                        {t.items.map((i) => (
-                          <li key={i.id} className={cn('text-base', i.kot_status === 'served' && 'line-through opacity-40')}>
-                            <span className="font-bold">{i.qty} ×</span> {i.name}{i.variation_name && i.variation_name !== 'Regular' ? <span className="font-bold text-red-700"> ({i.variation_name})</span> : ''}
-                            {i.addons?.length > 0 && <div className="text-sm text-stone-600 pl-6">+ {i.addons.map((a) => a.name).join(', ')}</div>}
-                            {i.note && <div className="text-sm font-semibold text-amber-700 pl-6">“{i.note}”</div>}
-                          </li>
-                        ))}
+                        {t.items.map((i) => {
+                          const tickable = c.key !== 'new' && (i.kot_status === 'preparing' || i.kot_status === 'ready');
+                          const done = i.kot_status === 'ready' || i.kot_status === 'served';
+                          return (
+                            <li key={i.id} className={cn('flex items-start gap-3 text-base', i.kot_status === 'served' && 'opacity-40', done && c.key === 'preparing' && 'text-stone-400')}>
+                              {c.key !== 'new' && (
+                                <button type="button" disabled={!tickable} onClick={() => toggleItem(i)}
+                                  aria-label={done ? `Untick ${i.name}` : `Mark ${i.name} prepared`} aria-pressed={done}
+                                  className={cn('shrink-0 w-11 h-11 rounded-full border-[3px] flex items-center justify-center transition-colors',
+                                    done ? 'bg-green-600 border-green-600 text-white' : 'border-stone-400 bg-white active:bg-stone-100')}>
+                                  {done && <Check className="w-6 h-6" strokeWidth={3} />}
+                                </button>
+                              )}
+                              <div className={cn('pt-2 min-w-0', done && c.key === 'preparing' && 'line-through')}>
+                                <span className="font-bold">{i.qty} ×</span> {i.name}{i.variation_name && i.variation_name !== 'Regular' ? <span className="font-bold text-red-700"> ({i.variation_name})</span> : ''}
+                                {i.addons?.length > 0 && <div className="text-sm text-stone-600">+ {i.addons.map((a) => a.name).join(', ')}</div>}
+                                {i.note && <div className="text-sm font-semibold text-amber-700">“{i.note}”</div>}
+                              </div>
+                            </li>
+                          );
+                        })}
                       </ul>
                       <div className="mt-3">
                         {c.key === 'new' && <button className="w-full rounded-lg bg-blue-600 text-white font-bold py-3" onClick={() => move(t, 'preparing')}>Start preparing</button>}
-                        {c.key === 'preparing' && <button className="w-full rounded-lg bg-green-600 text-white font-bold py-3" onClick={() => move(t, 'ready')}>Ready</button>}
+                        {c.key === 'preparing' && (() => {
+                          const live = t.items.filter((i) => i.kot_status !== 'served');
+                          const doneN = live.filter((i) => i.kot_status === 'ready').length;
+                          return (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-semibold text-stone-600">{doneN}/{live.length} prepared · tick each item</span>
+                              <button className="text-sm underline text-stone-600 px-2 py-2" onClick={() => tickAll(t)}>Tick all</button>
+                            </div>
+                          );
+                        })()}
                         {c.key === 'ready' && <button className="w-full rounded-lg bg-stone-200 font-bold py-3" onClick={() => move(t, 'served')}>Picked up</button>}
                       </div>
                     </div>
