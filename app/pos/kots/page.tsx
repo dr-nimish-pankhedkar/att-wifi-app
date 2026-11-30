@@ -15,7 +15,7 @@ interface Item {
   kot_round: number; kot_status: KotStatus; created_at: string; cancel_reason: string | null; cancelled_by_profile: { name: string } | null;
 }
 interface Order {
-  id: string; bill_no: number; source: OrderSource; customer_name: string | null; created_at: string;
+  id: string; bill_no: number; source: OrderSource; status: 'open' | 'settled' | 'cancelled'; customer_name: string | null; created_at: string;
   pos_tables: { name: string } | null; taken_by: { name: string } | null; order_items: Item[];
 }
 interface Kot { key: string; order: Order; round: number; created_at: string; items: Item[] }
@@ -31,19 +31,21 @@ const live = (i: Item) => i.kot_status !== 'cancelled';
 const ago = (iso: string) => { const m = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`; };
 
 type Filter = 'running' | 'all';
+const todayIST = () => new Date().toLocaleString('en-CA', { timeZone: 'Asia/Kolkata' }).split(',')[0];
 
 export default function KotsPage() {
   const [session, setSess] = useState<StoredSession | null>(null);
   const [booted, setBooted] = useState(false);
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [filter, setFilter] = useState<Filter>('running');
+  const [date, setDate] = useState(todayIST());
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { setSess(getSession()); setBooted(true); }, []);
   const load = useCallback(async () => {
-    try { const r = await posApi<{ orders: Order[] }>('/api/pos/kots'); setOrders(r.orders); }
+    try { const r = await posApi<{ orders: Order[] }>(`/api/pos/kots?date=${date}`); setOrders(r.orders); }
     catch (e) { if (e instanceof SessionExpired) setSess(null); else toast.error((e as Error).message); }
-  }, []);
+  }, [date]);
   useEffect(() => { if (session) load(); }, [session, load]);
   usePosLive(load, !!session, 10_000);
 
@@ -59,7 +61,7 @@ export default function KotsPage() {
     }
   }
   kots.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  const running = (k: Kot) => k.items.some((i) => ['new', 'preparing', 'ready'].includes(i.kot_status));
+  const running = (k: Kot) => k.order.status === 'open' && k.items.some((i) => ['new', 'preparing', 'ready'].includes(i.kot_status));
   const shown = filter === 'running' ? kots.filter(running) : kots;
 
   const ask = (what: string) => { const r = prompt(`Reason for cancelling ${what}?`); return r?.trim() || null; };
@@ -99,23 +101,28 @@ export default function KotsPage() {
       </header>
       <main className="p-3 space-y-3 max-w-2xl mx-auto">
         <div className="flex gap-2 text-sm">
-          {([['running', `Running (${kots.filter(running).length})`], ['all', `All on open bills (${kots.length})`]] as [Filter, string][]).map(([k, l]) => (
+          {([['running', `Running (${kots.filter(running).length})`], ['all', `All KOTs (${kots.length})`]] as [Filter, string][]).map(([k, l]) => (
             <button key={k} onClick={() => setFilter(k)}
               className={cn('rounded-full border px-3 py-1.5', filter === k ? 'bg-stone-900 text-white border-stone-900' : 'bg-white')}>{l}</button>
           ))}
+          <input type="date" aria-label="Day" className="ml-auto rounded-lg border px-2 py-1 text-sm" value={date} max={todayIST()}
+            onChange={(e) => { if (e.target.value) { setDate(e.target.value); setFilter('all'); setOrders(null); } }} />
         </div>
         {!orders && <p className="text-sm text-muted-foreground">Loading…</p>}
-        {orders && shown.length === 0 && <p className="text-center text-sm text-muted-foreground py-8">No KOTs running right now.</p>}
+        {orders && shown.length === 0 && <p className="text-center text-sm text-muted-foreground py-8">{filter === 'running' ? 'No KOTs running right now. Tap “All KOTs” to see earlier ones.' : 'No KOTs on this day.'}</p>}
 
         {shown.map((k) => {
           const where = k.order.pos_tables?.name ?? SOURCE_LABEL[k.order.source];
-          const canCancel = k.items.some((i) => ['new', 'preparing', 'ready'].includes(i.kot_status));
+          const isOpen = k.order.status === 'open';
+          const canCancel = isOpen && k.items.some((i) => ['new', 'preparing', 'ready'].includes(i.kot_status));
           const onlyKot = new Set(k.order.order_items.filter(live).map((i) => i.kot_round)).size <= 1;
           return (
             <section key={k.key} className="rounded-xl border bg-white p-3">
               <div className="flex items-start justify-between gap-2">
                 <div>
-                  <p className="text-lg font-bold">{where} <span className="text-sm font-medium text-muted-foreground">· KOT {k.round}</span></p>
+                  <p className="text-lg font-bold">{where} <span className="text-sm font-medium text-muted-foreground">· KOT {k.round}</span>
+                    {!isOpen && <span className={cn('ml-2 text-xs rounded-full px-2 py-0.5 align-middle', k.order.status === 'settled' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-700')}>{k.order.status === 'settled' ? 'Bill paid' : 'Bill cancelled'}</span>}
+                  </p>
                   <p className="text-xs text-muted-foreground">
                     Bill #{k.order.bill_no} · {ago(k.created_at)} ago{k.order.taken_by?.name ? ` · by ${k.order.taken_by.name}` : ''}{k.order.customer_name ? ` · ${k.order.customer_name}` : ''}
                   </p>
@@ -135,7 +142,7 @@ export default function KotsPage() {
                       )}
                     </div>
                     <span className={cn('text-xs rounded-full px-2 py-0.5 shrink-0', STATUS[i.kot_status].cls)}>{STATUS[i.kot_status].label}</span>
-                    {['new', 'preparing', 'ready'].includes(i.kot_status) && (
+                    {isOpen && ['new', 'preparing', 'ready'].includes(i.kot_status) && (
                       <button type="button" disabled={busy} onClick={() => cancelItem(i)} aria-label={`Cancel ${i.name}`}
                         className="shrink-0 w-11 h-11 -my-2 flex items-center justify-center rounded-full text-red-600 active:bg-red-50">
                         <X className="w-5 h-5" />
