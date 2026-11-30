@@ -457,6 +457,7 @@ function BillsTab() {
   const [date, setDate] = useState(today);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<'table' | 'list'>('table');
   const [bill, setBill] = useState<BillSettings>({ title: '', footer: '', address: '', phone: '', fssai: '', review_url: '' });
   const load = useCallback(async () => { try { setOrders((await api<{ orders: OrderRow[] }>(`/api/pos/orders?date=${date}`)).orders); } catch (e) { fail(e); } }, [date]);
   useEffect(() => { load(); }, [load]);
@@ -478,13 +479,22 @@ function BillsTab() {
 
   return (
     <div className="space-y-4">
-      <input type="date" className="rounded-lg border px-3 py-2 text-sm" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="date" className="rounded-lg border px-3 py-2 text-sm" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        {(['table', 'list'] as const).map((v) => (
+          <button key={v} onClick={() => setView(v)} className={cn('rounded-full border px-3 py-1.5 text-sm', view === v ? 'bg-stone-900 text-white border-stone-900' : 'bg-white')}>
+            {v === 'table' ? 'Order-wise table' : 'Bill details'}
+          </button>
+        ))}
+        <Button size="sm" variant="outline" className="ml-auto" disabled={!orders.length} onClick={() => downloadCsv(orders, date)}>Download Excel (CSV)</Button>
+      </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {[['Sales', rupee(s.total)], ['Bills', String(s.count)], ['Cash', rupee(s.cash)], ['UPI', rupee(s.upi)], ...(AGGREGATORS_IN_POS ? [['Zomato/Swiggy', rupee(s.online)]] : []), ['Discounts', rupee(s.discount)], ['Due (unpaid)', rupee(s.due)], ['Still open', String(s.open)], ['Cancelled', String(s.cancelled)],
           ['Avg kitchen time', s.avgKot !== null ? `${s.avgKot} min` : '—'], [`KOTs over ${bill.kot_alert_minutes ?? 20} min`, String(s.lateKots)], ['Avg time on table', s.avgTable !== null ? fmtMin(s.avgTable) : '—']].map(([l, v]) => (
           <div key={l} className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{l}</p><p className="text-lg font-bold">{v}</p></div>
         ))}
       </div>
+      {view === 'table' ? <OrdersTable orders={orders} /> : (
       <div className="rounded-xl border divide-y">
         {orders.map((o) => (
           <div key={o.id}>
@@ -533,8 +543,94 @@ function BillsTab() {
         ))}
         {orders.length === 0 && <p className="p-4 text-sm text-muted-foreground">No bills on this day.</p>}
       </div>
+      )}
     </div>
   );
+}
+
+/* Order-wise summary: one row per bill. */
+const timeIST = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+const itemsText = (o: OrderRow) => (o.order_items ?? []).filter((l) => l.kot_status !== 'cancelled')
+  .map((l) => `${l.qty}× ${l.name}${l.variation_name && l.variation_name !== 'Regular' ? ` (${l.variation_name})` : ''}${l.addons.length ? ` + ${l.addons.map((a) => a.name).join(', ')}` : ''}`).join(', ');
+function turnaround(o: OrderRow) {
+  const k = kotTimes(o).map((x) => x.mins).filter((m): m is number => m !== null);
+  return {
+    kitchen: k.length ? Math.max(...k) : null,
+    stay: o.settled_at ? minsBetween(o.created_at, o.settled_at) : null,
+  };
+}
+function payLabel(o: OrderRow) {
+  if (o.status === 'cancelled') return 'Cancelled';
+  if (o.status === 'open') return 'Open';
+  if (o.payment_mode === 'due') return o.due_paid_at ? `Due → paid (${o.due_paid_mode === 'upi' ? 'UPI' : 'cash'})` : 'Due (unpaid)';
+  if (o.payment_mode === 'split') return `Split (cash ${rupee(Number(o.cash_amount))} · UPI ${rupee(Number(o.upi_amount))})`;
+  return o.payment_mode === 'upi' ? 'UPI' : o.payment_mode === 'cash' ? 'Cash' : (o.payment_mode ?? '');
+}
+
+function OrdersTable({ orders }: { orders: OrderRow[] }) {
+  if (!orders.length) return <p className="rounded-xl border p-4 text-sm text-muted-foreground">No bills on this day.</p>;
+  const rows = [...orders].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  const settled = rows.filter((o) => o.status === 'settled');
+  const tot = (f: (o: OrderRow) => number) => settled.reduce((a, o) => a + f(o), 0);
+  const th = 'px-3 py-2 text-left text-xs font-semibold text-muted-foreground whitespace-nowrap';
+  const td = 'px-3 py-2 align-top';
+  return (
+    <div className="rounded-xl border overflow-x-auto">
+      <table className="w-full text-sm min-w-[980px]">
+        <thead className="bg-stone-50 border-b">
+          <tr>
+            <th className={th}>Bill</th><th className={th}>Time</th><th className={th}>Table</th><th className={th}>Customer</th>
+            <th className={th}>Items ordered</th><th className={cn(th, 'text-right')}>Amount</th><th className={cn(th, 'text-right')}>Discount</th>
+            <th className={cn(th, 'text-right')}>Paid</th><th className={th}>Payment</th><th className={th}>Kitchen time</th><th className={th}>Time at café</th><th className={th}>Staff</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {rows.map((o) => {
+            const t = turnaround(o);
+            return (
+              <tr key={o.id} className={cn(o.status === 'cancelled' && 'text-muted-foreground line-through', o.status === 'open' && 'bg-amber-50/60')}>
+                <td className={cn(td, 'font-semibold')}>#{o.bill_no}</td>
+                <td className={cn(td, 'whitespace-nowrap')}>{timeIST(o.created_at)}{o.settled_at ? <span className="block text-xs text-muted-foreground">paid {timeIST(o.settled_at)}</span> : null}</td>
+                <td className={td}>{o.pos_tables?.name ?? SOURCE_LABEL[o.source]}</td>
+                <td className={td}>{o.customer_name || '—'}{o.customer_phone && <span className="block text-xs text-muted-foreground">{o.customer_phone}</span>}</td>
+                <td className={cn(td, 'max-w-[320px]')}>{itemsText(o) || '—'}</td>
+                <td className={cn(td, 'text-right whitespace-nowrap')}>{rupee(Number(o.subtotal))}</td>
+                <td className={cn(td, 'text-right whitespace-nowrap', Number(o.discount) > 0 && 'text-amber-700 font-medium')}>{Number(o.discount) > 0 ? rupee(Number(o.discount)) : '—'}{Number(o.loyalty_redeemed) > 0 && <span className="block text-xs">pts {rupee(Number(o.loyalty_redeemed))}</span>}</td>
+                <td className={cn(td, 'text-right font-semibold whitespace-nowrap')}>{o.status === 'settled' ? rupee(Number(o.total)) : '—'}</td>
+                <td className={cn(td, 'text-xs')}>{payLabel(o)}</td>
+                <td className={cn(td, 'whitespace-nowrap')}>{t.kitchen !== null ? `${t.kitchen} min` : '—'}</td>
+                <td className={cn(td, 'whitespace-nowrap')}>{t.stay !== null ? fmtMin(t.stay) : '—'}</td>
+                <td className={cn(td, 'text-xs')}>{o.taken_by?.name ?? '—'}{o.settled_by_profile?.name && o.settled_by_profile.name !== o.taken_by?.name ? ` / ${o.settled_by_profile.name}` : ''}{o.cancel_reason ? <span className="block">“{o.cancel_reason}”</span> : null}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+        <tfoot className="border-t bg-stone-50 font-semibold">
+          <tr>
+            <td className={td} colSpan={5}>{settled.length} paid bills</td>
+            <td className={cn(td, 'text-right')}>{rupee(tot((o) => Number(o.subtotal)))}</td>
+            <td className={cn(td, 'text-right')}>{rupee(tot((o) => Number(o.discount)))}</td>
+            <td className={cn(td, 'text-right')}>{rupee(tot((o) => Number(o.total)))}</td>
+            <td className={td} colSpan={4} />
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+  );
+}
+
+function downloadCsv(orders: OrderRow[], date: string) {
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['Date', 'Bill', 'Ordered at', 'Paid at', 'Table / type', 'Customer', 'Phone', 'Items', 'Amount', 'Discount', 'Points used', 'Paid', 'Payment', 'Status', 'Kitchen time (min)', 'Time at café (min)', 'Taken by', 'Billed by', 'Cancel reason'];
+  const lines = [...orders].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((o) => {
+    const t = turnaround(o);
+    return [date, o.bill_no, timeIST(o.created_at), o.settled_at ? timeIST(o.settled_at) : '', o.pos_tables?.name ?? SOURCE_LABEL[o.source],
+      o.customer_name, o.customer_phone, itemsText(o), o.subtotal, o.discount, o.loyalty_redeemed ?? 0, o.status === 'settled' ? o.total : 0,
+      payLabel(o), o.status, t.kitchen ?? '', t.stay ?? '', o.taken_by?.name, o.settled_by_profile?.name, o.cancel_reason].map(esc).join(',');
+  });
+  const blob = new Blob(['\ufeff' + [head.map(esc).join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `cafe-tan-90-orders-${date}.csv`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 /* ───────────── WhatsApp bill message ───────────── */

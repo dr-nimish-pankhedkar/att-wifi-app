@@ -76,7 +76,7 @@ export interface OrderRow {
   due_paid_at?: string | null; due_paid_mode?: 'cash' | 'upi' | null;
   created_at: string; settled_at: string | null; captain_id: string | null;
   public_token?: string; cancel_reason?: string | null;
-  taken_by?: { name: string } | null; settled_by_profile?: { name: string } | null; cancelled_by_profile?: { name: string } | null; customer_id?: string | null; loyalty_redeemed?: number; loyalty_earned?: number; feedback_rating?: 'loved' | 'okay' | 'improve' | null; feedback_comment?: string | null;
+  pos_tables?: { name: string } | null; taken_by?: { name: string } | null; settled_by_profile?: { name: string } | null; cancelled_by_profile?: { name: string } | null; customer_id?: string | null; loyalty_redeemed?: number; loyalty_earned?: number; feedback_rating?: 'loved' | 'okay' | 'improve' | null; feedback_comment?: string | null;
   order_items?: OrderItemRow[];
 }
 
