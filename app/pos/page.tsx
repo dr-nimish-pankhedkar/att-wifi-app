@@ -140,9 +140,9 @@ export default function CaptainPage() {
         </div>
       )}
 
-      <section className={cn('px-4 mt-4 grid gap-2', AGGREGATORS_IN_POS ? 'grid-cols-3' : 'grid-cols-1')}>
+      <section className={cn('px-3 mt-3 grid gap-2 max-w-md', AGGREGATORS_IN_POS ? 'grid-cols-3' : 'grid-cols-1')}>
         {((AGGREGATORS_IN_POS ? ['takeaway', 'zomato', 'swiggy'] : ['takeaway']) as OrderSource[]).map((s) => (
-          <Button key={s} variant="outline" className="h-12" onClick={() => setTarget({ kind: 'source', source: s })}>
+          <Button key={s} variant="outline" className="h-11" onClick={() => setTarget({ kind: 'source', source: s })}>
             <ShoppingBag className="w-4 h-4 mr-1" /> {SOURCE_LABEL[s]}
           </Button>
         ))}
@@ -170,30 +170,32 @@ export default function CaptainPage() {
       )}
 
       {!floor && <p className="px-4 mt-8 text-center text-muted-foreground">Loading…</p>}
+      {/* All areas in one view: side by side on wide screens, stacked on phones. Tiles are fixed-size so everything fits at a glance. */}
+      <div className="px-3 mt-4 flex flex-wrap gap-x-6 gap-y-4">
       {floor?.areas.map((a) => {
         const tables = floor.tables.filter((t) => t.area_id === a.id);
         if (!tables.length) return null;
         return (
-          <section key={a.id} className="px-4 mt-5">
-            <h2 className="text-sm font-semibold text-muted-foreground mb-2">{a.name}</h2>
-            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+          <section key={a.id} className="min-w-0">
+            <h2 className="text-sm font-semibold text-muted-foreground mb-1.5">{a.name}</h2>
+            <div className="flex flex-wrap gap-2">
               {tables.map((t) => {
                 const o = openByTable.get(t.id);
                 return (
-                  <div key={t.id} className={cn('relative aspect-square rounded-xl border-2 bg-white overflow-hidden',
+                  <div key={t.id} className={cn('relative w-[84px] h-[84px] sm:w-[104px] sm:h-[104px] rounded-xl border-2 bg-white overflow-hidden',
                     !o && 'border-dashed border-stone-300',
                     o && !o.ready && 'border-amber-400 bg-amber-50',
                     o?.ready && 'border-green-500 bg-green-50')}>
                     <button onClick={() => setTarget({ kind: 'table', table: t })}
-                      className={cn('absolute inset-0 flex flex-col items-center justify-center', o && 'pb-7')}>
-                      <span className="text-lg font-bold">{t.name}</span>
+                      className={cn('absolute inset-0 flex flex-col items-center justify-center leading-tight', o && 'pb-6')}>
+                      <span className="text-base sm:text-lg font-bold">{t.name}</span>
                       {o && <span className="text-xs font-medium">{rupee(o.total)}</span>}
                       {o && <TableTimer since={o.created_at} />}
                       {o?.ready && <span className="text-[10px] text-green-700 font-semibold animate-pulse">READY</span>}
                     </button>
                     {o && (
                       <button onClick={() => setTarget({ kind: 'order', orderId: o.id, openBill: true })}
-                        className="absolute bottom-0 inset-x-0 h-7 bg-stone-900 text-white text-xs font-semibold flex items-center justify-center gap-1">
+                        className="absolute bottom-0 inset-x-0 h-6 bg-stone-900 text-white text-xs font-semibold flex items-center justify-center gap-1">
                         <Receipt className="w-3 h-3" /> Bill
                       </button>
                     )}
@@ -204,6 +206,7 @@ export default function CaptainPage() {
           </section>
         );
       })}
+      </div>
       {floor && floor.tables.length === 0 && (
         <p className="px-4 mt-8 text-center text-muted-foreground text-sm">No tables yet. An admin can add them in Admin → POS setup.</p>
       )}
