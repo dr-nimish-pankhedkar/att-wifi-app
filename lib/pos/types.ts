@@ -24,7 +24,7 @@ export interface AddonOption { id: string; name: string; price: number; sort_ord
 export interface AddonGroup { id: string; name: string; min_select: number; max_select: number; sort_order: number; active: boolean; options: AddonOption[] }
 export interface MenuItem {
   id: string; category_id: string | null; name: string; price: number; short_code: string | null;
-  description: string | null; food_type: 'veg' | 'nonveg' | 'egg'; sort_order: number;
+  description: string | null; name_mr?: string | null; food_type: 'veg' | 'nonveg' | 'egg'; sort_order: number;
   active: boolean; in_stock: boolean;
   variations: Variation[]; addon_group_ids: string[];
   /** Channel price overrides; missing = dine-in price. */

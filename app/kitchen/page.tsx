@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils';
 import { getSession, isNetworkError, posApi, SessionExpired, setSession, type StoredSession } from '@/lib/pos/client';
 import { SOURCE_LABEL, type KotStatus, type OrderSource } from '@/lib/pos/types';
 
-interface TicketItem { id: string; name: string; variation_name: string | null; addons: { name: string }[]; qty: number; note: string | null; kot_status: KotStatus; ready_at?: string | null }
+interface TicketItem { id: string; name: string; variation_name: string | null; addons: { name: string }[]; qty: number; note: string | null; kot_status: KotStatus; ready_at?: string | null; menu_items?: { name_mr: string | null } | null }
 interface Ticket { key: string; order_id: string; bill_no: number; source: OrderSource; table: string | null; customer_name: string | null; round: number; created_at: string; items: TicketItem[] }
 
 const FALLBACK_POLL_MS = 6000;
@@ -288,7 +288,7 @@ export default function KitchenPage() {
                                 </button>
                               )}
                               <div className={cn('pt-2 min-w-0', done && c.key === 'preparing' && 'line-through')}>
-                                <span className="font-bold">{i.qty} ×</span> {i.name}{i.variation_name && i.variation_name !== 'Regular' ? <span className="font-bold text-red-700"> ({i.variation_name})</span> : ''}
+                                <span className="font-bold">{i.qty} ×</span> {i.name}{i.menu_items?.name_mr ? <span className="text-stone-700"> ({i.menu_items.name_mr})</span> : ''}{i.variation_name && i.variation_name !== 'Regular' ? <span className="font-bold text-red-700"> · {i.variation_name === 'Jain' ? 'Jain / जैन' : i.variation_name}</span> : ''}
                                 {i.addons?.length > 0 && <div className="text-sm text-stone-600">+ {i.addons.map((a) => a.name).join(', ')}</div>}
                                 {i.note && <div className="text-sm font-semibold text-amber-700">“{i.note}”</div>}
                               </div>
