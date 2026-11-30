@@ -30,21 +30,54 @@ function ctx(): AudioContext | null {
 }
 const soundOn = () => audioCtx?.state === 'running';
 
-function tones(freqs: number[], step: number, len: number, vol: number, type: OscillatorType = 'sine') {
-  const c = ctx();
-  if (!c) return;
-  freqs.forEach((f, i) => {
-    const t = c.currentTime + i * step;
-    const o = c.createOscillator(); const g = c.createGain();
-    o.type = type; o.frequency.value = f; o.connect(g); g.connect(c.destination);
-    g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    o.start(t); o.stop(t + len);
+/** Everything goes through a compressor so the sounds play as loud as the speaker allows. */
+function out(c: AudioContext) {
+  const comp = c.createDynamicsCompressor();
+  comp.threshold.value = -20; comp.knee.value = 0; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.2;
+  const master = c.createGain(); master.gain.value = 1.6;
+  comp.connect(master); master.connect(c.destination);
+  return comp;
+}
+
+/** NEW KOT — a loud ringing bell, struck three times (ding… ding… ding…), about 3 seconds. */
+function bell() {
+  const c = ctx(); if (!c) return;
+  const dest = out(c);
+  const partials = [[1, 1], [2.76, 0.6], [5.4, 0.4], [8.93, 0.25]]; // bell overtones
+  [0, 0.9, 1.8].forEach((at) => {
+    const t = c.currentTime + at;
+    for (const [mult, amp] of partials) {
+      const o = c.createOscillator(); const g = c.createGain();
+      o.type = 'sine'; o.frequency.value = 830 * mult;
+      o.connect(g); g.connect(dest);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(amp, t + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+      o.start(t); o.stop(t + 1.45);
+    }
   });
 }
-const beep = () => tones([880, 880, 880], 0.25, 0.2, 0.4);
-/** Long, loud ring for a KOT that is running late. */
-const alarm = () => tones([990, 660, 990, 660, 990, 660, 990, 660], 0.3, 0.25, 0.5, 'square');
+
+/** LATE KOT — a completely different sound: an old-phone style "brrring-brrring" ring, twice, about 4 seconds. */
+function lateRing() {
+  const c = ctx(); if (!c) return;
+  const dest = out(c);
+  [0, 2].forEach((at) => {
+    const t0 = c.currentTime + at;
+    const o1 = c.createOscillator(); const o2 = c.createOscillator(); const g = c.createGain();
+    o1.type = 'square'; o2.type = 'square'; o1.frequency.value = 440; o2.frequency.value = 480;
+    o1.connect(g); o2.connect(g); g.connect(dest);
+    g.gain.setValueAtTime(0, t0);
+    for (let k = 0; k < 24; k++) { // 20 Hz flutter for 1.2 s = the "brrr" of a phone bell
+      g.gain.setValueAtTime(0.35, t0 + k * 0.05);
+      g.gain.setValueAtTime(0, t0 + k * 0.05 + 0.025);
+    }
+    o1.start(t0); o2.start(t0); o1.stop(t0 + 1.25); o2.stop(t0 + 1.25);
+  });
+}
+
+const beep = bell;
+const alarm = lateRing;
 
 function minutesSince(iso: string, now: number) { return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)); }
 
@@ -115,13 +148,24 @@ export default function KitchenPage() {
 
   usePosLive(load, live, FALLBACK_POLL_MS);
 
-  // Ring every ~30 s while any KOT is still not ready after the alert time.
-  const lateCount = tickets.filter((t) => t.items.some((i) => i.kot_status === 'new' || i.kot_status === 'preparing') && minutesSince(t.created_at, now) >= alertMin).length;
+  // Late KOT: ring once the moment a KOT crosses the alert time, then every 5 minutes while any KOT is still late.
+  const lateKeys = tickets.filter((t) => t.items.some((i) => i.kot_status === 'new' || i.kot_status === 'preparing') && minutesSince(t.created_at, now) >= alertMin).map((t) => t.key);
+  const lateCount = lateKeys.length;
+  const lateSig = lateKeys.join('|');
   const lastRing = useRef(0);
+  const rungFor = useRef<Set<string>>(new Set());
   useEffect(() => {
-    if (!live || !lateCount) return;
-    if (Date.now() - lastRing.current >= 29000) { lastRing.current = Date.now(); alarm(); }
-  }, [now, lateCount, live]);
+    if (!live) return;
+    const keys = lateSig ? lateSig.split('|') : [];
+    rungFor.current = new Set([...rungFor.current].filter((k) => keys.includes(k)));
+    if (!keys.length) return;
+    const newlyLate = keys.some((k) => !rungFor.current.has(k));
+    if (newlyLate || Date.now() - lastRing.current >= 5 * 60_000) {
+      lastRing.current = Date.now();
+      keys.forEach((k) => rungFor.current.add(k));
+      alarm();
+    }
+  }, [now, lateSig, live]);
 
   /** Tick / untick one item while preparing. When every item is ticked the ticket moves to Ready by itself. */
   async function toggleItem(i: TicketItem) {
