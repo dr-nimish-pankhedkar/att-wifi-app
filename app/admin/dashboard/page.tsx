@@ -70,6 +70,34 @@ function DayCell({
 
   if (isFuture) return <div className={`${base} bg-gray-100 cursor-default opacity-50`} />;
 
+  // If a record exists, always show its actual status — even on normally-off days
+  // (the shop may open on a Monday occasionally; admin override takes visual priority).
+  if (record) {
+    if (record.half_day) {
+      return (
+        <div
+          className={`${base} border border-gray-200`}
+          style={{ background: 'linear-gradient(to right, #4ade80 50%, #f87171 50%)' }}
+          title={`Half Day${isOff ? ' (off day)' : isHoliday ? ' (holiday)' : ''}`}
+          onClick={onClick}
+        />
+      );
+    }
+    const color =
+      record.status === 'present' ? 'bg-green-400' :
+      record.status === 'late'    ? 'bg-amber-400' :
+      'bg-red-400';
+    const offNote = isOff ? ' (off day)' : isHoliday ? ' (holiday)' : '';
+    return (
+      <div
+        className={`${base} ${color}`}
+        title={`${record.status}${offNote}${record.check_in_time ? ' · ' + toLocalTime(record.check_in_time) : ''}`}
+        onClick={onClick}
+      />
+    );
+  }
+
+  // No record — show blue for off/holiday, gray-dashed otherwise
   if (isOff || isHoliday) {
     return (
       <div
@@ -80,36 +108,10 @@ function DayCell({
     );
   }
 
-  if (!record) {
-    return (
-      <div
-        className={`${base} bg-gray-200 border-2 border-dashed border-gray-300`}
-        title="No data — click to backfill"
-        onClick={onClick}
-      />
-    );
-  }
-
-  if (record.half_day) {
-    return (
-      <div
-        className={`${base} border border-gray-200`}
-        style={{ background: 'linear-gradient(to right, #4ade80 50%, #f87171 50%)' }}
-        title="Half Day"
-        onClick={onClick}
-      />
-    );
-  }
-
-  const color =
-    record.status === 'present' ? 'bg-green-400' :
-    record.status === 'late' ? 'bg-amber-400' :
-    'bg-red-400';
-
   return (
     <div
-      className={`${base} ${color}`}
-      title={`${record.status}${record.check_in_time ? ' · ' + toLocalTime(record.check_in_time) : ''}`}
+      className={`${base} bg-gray-200 border-2 border-dashed border-gray-300`}
+      title="No data — click to backfill"
       onClick={onClick}
     />
   );
@@ -262,6 +264,11 @@ export default function DashboardPage() {
           return !offDays.includes(dow) && !holidayDates.has(ds) && ds <= todayStr;
         })
     );
+    // Also count off-day/holiday dates where an attendance record was explicitly added
+    // (e.g. the shop opened on a Monday). Those days count toward the totals.
+    for (const r of recs) {
+      if (!workingDates.has(r.date) && r.date <= todayStr) workingDates.add(r.date);
+    }
     const workingDays = workingDates.size;
     const workingRecs = recs.filter(r => workingDates.has(r.date));
 
