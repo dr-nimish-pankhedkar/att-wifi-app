@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { CloudOff, LogOut, Volume2 } from 'lucide-react';
+import { CloudOff, LogOut, VolumeX } from 'lucide-react';
 import PosLogin from '@/components/pos/PosLogin';
 import QuickNav from '@/components/pos/QuickNav';
 import { usePosLive } from '@/lib/pos/useLive';
@@ -15,42 +15,43 @@ interface Ticket { key: string; order_id: string; bill_no: number; source: Order
 
 const FALLBACK_POLL_MS = 6000;
 
-function beep() {
+// One shared AudioContext. Browsers start it "suspended" until the first touch on the page;
+// any tap anywhere (e.g. "Start preparing") unlocks it for the rest of the session.
+let audioCtx: AudioContext | null = null;
+function ctx(): AudioContext | null {
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    [0, 0.25, 0.5].forEach((t) => {
-      const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.frequency.value = 880; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.4, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.2);
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.2);
-    });
-  } catch { /* audio blocked */ }
-}
-
-/** Long, loud ring for a KOT that is running late. */
-function alarm() {
-  try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    for (let i = 0; i < 8; i++) {
-      const t = i * 0.3;
-      const o = ctx.createOscillator(); const g = ctx.createGain();
-      o.type = 'square'; o.frequency.value = i % 2 ? 660 : 990; o.connect(g); g.connect(ctx.destination);
-      g.gain.setValueAtTime(0.5, ctx.currentTime + t);
-      g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.25);
-      o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.25);
+    if (!audioCtx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      audioCtx = new Ctx();
     }
-  } catch { /* audio blocked */ }
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+  } catch { return null; }
 }
+const soundOn = () => audioCtx?.state === 'running';
+
+function tones(freqs: number[], step: number, len: number, vol: number, type: OscillatorType = 'sine') {
+  const c = ctx();
+  if (!c) return;
+  freqs.forEach((f, i) => {
+    const t = c.currentTime + i * step;
+    const o = c.createOscillator(); const g = c.createGain();
+    o.type = type; o.frequency.value = f; o.connect(g); g.connect(c.destination);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.start(t); o.stop(t + len);
+  });
+}
+const beep = () => tones([880, 880, 880], 0.25, 0.2, 0.4);
+/** Long, loud ring for a KOT that is running late. */
+const alarm = () => tones([990, 660, 990, 660, 990, 660, 990, 660], 0.3, 0.25, 0.5, 'square');
 
 function minutesSince(iso: string, now: number) { return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)); }
 
 export default function KitchenPage() {
   const [session, setSess] = useState<StoredSession | null>(null);
   const [booted, setBooted] = useState(false);
-  const [started, setStarted] = useState(false);
+  const [audioReady, setAudioReady] = useState(false);
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [online, setOnline] = useState(true);
   const [now, setNow] = useState(Date.now());
@@ -77,31 +78,49 @@ export default function KitchenPage() {
     }
   }, []);
 
-  async function keepAwake() {
+  const live = !!session;
+
+  // Keep the screen on for as long as the kitchen board is open — no "start shift" tap needed.
+  const keepAwake = useCallback(async () => {
+    if (document.visibilityState !== 'visible') return;
     try {
-      const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } };
-      if (nav.wakeLock) wakeLock.current = await nav.wakeLock.request('screen');
-    } catch { /* not supported */ }
-  }
+      const nav = navigator as unknown as { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void>; addEventListener?: (e: string, f: () => void) => void }> } };
+      if (!nav.wakeLock || wakeLock.current) return;
+      const lock = await nav.wakeLock.request('screen');
+      wakeLock.current = lock;
+      lock.addEventListener?.('release', () => { wakeLock.current = null; });
+    } catch { /* not supported, or the browser wants a tap first — retried on the next tap */ }
+  }, []);
 
   useEffect(() => {
-    if (!session || !started) return;
+    if (!live) return;
     load();
-    const clock = setInterval(() => setNow(Date.now()), 15000);
+    keepAwake();
+    ctx();
+    const clock = setInterval(() => { setNow(Date.now()); keepAwake(); setAudioReady(soundOn()); }, 15000);
     const vis = () => { if (document.visibilityState === 'visible') { keepAwake(); load(); } };
+    const touch = () => { ctx(); keepAwake(); setTimeout(() => setAudioReady(soundOn()), 50); };
     document.addEventListener('visibilitychange', vis);
-    return () => { clearInterval(clock); document.removeEventListener('visibilitychange', vis); wakeLock.current?.release().catch(() => {}); };
-  }, [session, started, load]);
+    window.addEventListener('pointerdown', touch);
+    window.addEventListener('keydown', touch);
+    return () => {
+      clearInterval(clock);
+      document.removeEventListener('visibilitychange', vis);
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      wakeLock.current?.release().catch(() => {}); wakeLock.current = null;
+    };
+  }, [live, load, keepAwake]);
 
-  usePosLive(load, !!session && started, FALLBACK_POLL_MS);
+  usePosLive(load, live, FALLBACK_POLL_MS);
 
   // Ring every ~30 s while any KOT is still not ready after the alert time.
   const lateCount = tickets.filter((t) => t.items.some((i) => i.kot_status === 'new' || i.kot_status === 'preparing') && minutesSince(t.created_at, now) >= alertMin).length;
   const lastRing = useRef(0);
   useEffect(() => {
-    if (!started || !lateCount) return;
+    if (!live || !lateCount) return;
     if (Date.now() - lastRing.current >= 29000) { lastRing.current = Date.now(); alarm(); }
-  }, [now, lateCount, started]);
+  }, [now, lateCount, live]);
 
   async function move(t: Ticket, kot_status: 'preparing' | 'ready' | 'served') {
     setTickets((cur) => cur.map((x) => x.key !== t.key ? x : {
@@ -114,19 +133,6 @@ export default function KitchenPage() {
 
   if (!booted) return null;
   if (!session) return <PosLogin title="Kitchen" subtitle="Enter your PIN to open the order board" onLogin={setSess} />;
-
-  if (!started) {
-    return (
-      <main className="min-h-screen bg-stone-900 flex flex-col items-center justify-center gap-6 text-white px-6 text-center">
-        <Volume2 className="w-12 h-12" />
-        <h1 className="text-2xl font-bold">Start kitchen shift</h1>
-        <p className="text-white/60 max-w-sm">Tap once so the tablet can play the new-order sound and keep the screen on.</p>
-        <button className="rounded-xl bg-amber-500 text-black font-bold text-lg px-10 py-4" onClick={() => { beep(); keepAwake(); setStarted(true); }}>
-          Start shift
-        </button>
-      </main>
-    );
-  }
 
   const cols: { key: 'new' | 'preparing' | 'ready'; label: string }[] = [
     { key: 'new', label: 'New' }, { key: 'preparing', label: 'Preparing' }, { key: 'ready', label: 'Ready' },
@@ -142,6 +148,11 @@ export default function KitchenPage() {
           <QuickNav dark />
         </div>
         <div className="flex items-center gap-3 text-sm">
+          {!audioReady && (
+            <button className="rounded-full bg-amber-500 text-black px-3 py-1 font-semibold flex items-center gap-1" onClick={() => { ctx(); beep(); setTimeout(() => setAudioReady(soundOn()), 100); }}>
+              <VolumeX className="w-4 h-4" /> Tap to turn on sound
+            </button>
+          )}
           {lateCount > 0 && <span className="rounded-full bg-red-600 px-3 py-1 font-bold animate-pulse">⏰ {lateCount} late (over {alertMin} min)</span>}
           {!online && <span className="flex items-center gap-1 text-red-400"><CloudOff className="w-4 h-4" /> No internet — retrying</span>}
           <span className="text-white/50">{session.staff.name}</span>
