@@ -79,12 +79,39 @@ function lateRing() {
 const beep = bell;
 const alarm = lateRing;
 
+/* English / मराठी labels for the kitchen board (remembered per device). */
+const TEXT = {
+  en: {
+    title: 'Kitchen orders', new: 'New', preparing: 'Preparing', ready: 'Ready',
+    late: (n: number, m: number) => `⏰ ${n} late (over ${m} min)`, offline: 'No internet — retrying',
+    sound: 'Sound is always on. The browser just needs one touch anywhere on this screen to start it.',
+    madeIn: (n: number) => `made in ${n} min`, min: (n: number) => `${n} min`, addon: (r: number) => `add-on KOT ${r}`,
+    start: 'Start preparing', progress: (d: number, t: number) => `${d}/${t} prepared · tick each item`, tickAll: 'Tick all',
+    pickedUp: 'Picked up', empty: 'No pending orders', takeaway: 'Takeaway',
+    logout: 'Log out of this device? You will need a PIN to log in again.',
+  },
+  mr: {
+    title: 'किचन ऑर्डर्स', new: 'नवीन', preparing: 'बनत आहे', ready: 'तयार',
+    late: (n: number, m: number) => `⏰ ${n} ऑर्डर उशीर (${m} मिनिटांपेक्षा जास्त)`, offline: 'इंटरनेट नाही — पुन्हा प्रयत्न सुरू',
+    sound: 'आवाज नेहमी चालू आहे. सुरू होण्यासाठी स्क्रीनवर कुठेही एकदा टॅप करा.',
+    madeIn: (n: number) => `${n} मिनिटांत तयार`, min: (n: number) => `${n} मि.`, addon: (r: number) => `जादा KOT ${r}`,
+    start: 'बनवायला सुरुवात करा', progress: (d: number, t: number) => `${d}/${t} तयार · प्रत्येक पदार्थावर टिक करा`, tickAll: 'सगळे टिक करा',
+    pickedUp: 'घेऊन गेले', empty: 'कोणतीही ऑर्डर बाकी नाही', takeaway: 'पार्सल',
+    logout: 'या डिव्हाइसवरून लॉग आउट करायचे? पुन्हा लॉग इन करायला PIN लागेल.',
+  },
+} as const;
+type Lang = keyof typeof TEXT;
+
 function minutesSince(iso: string, now: number) { return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)); }
 
 export default function KitchenPage() {
   const [session, setSess] = useState<StoredSession | null>(null);
   const [booted, setBooted] = useState(false);
   const [audioReady, setAudioReady] = useState(false);
+  const [lang, setLangState] = useState<Lang>('en');
+  useEffect(() => { try { if (localStorage.getItem('kitchen.lang') === 'mr') setLangState('mr'); } catch { /* storage blocked */ } }, []);
+  const setLang = (l: Lang) => { setLangState(l); try { localStorage.setItem('kitchen.lang', l); } catch { /* ignore */ } };
+  const tx = TEXT[lang];
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [online, setOnline] = useState(true);
   const [now, setNow] = useState(Date.now());
@@ -193,7 +220,7 @@ export default function KitchenPage() {
   if (!session) return <PosLogin title="Kitchen" subtitle="Enter your PIN to open the order board" onLogin={setSess} />;
 
   const cols: { key: 'new' | 'preparing' | 'ready'; label: string }[] = [
-    { key: 'new', label: 'New' }, { key: 'preparing', label: 'Preparing' }, { key: 'ready', label: 'Ready' },
+    { key: 'new', label: tx.new }, { key: 'preparing', label: tx.preparing }, { key: 'ready', label: tx.ready },
   ];
   const stageOf = (t: Ticket): 'new' | 'preparing' | 'ready' =>
     t.items.some((i) => i.kot_status === 'new') ? 'new' : t.items.some((i) => i.kot_status === 'preparing') ? 'preparing' : 'ready';
@@ -202,20 +229,26 @@ export default function KitchenPage() {
     <main className="min-h-screen bg-stone-900 text-white">
       <header className="flex items-center justify-between px-4 py-3 border-b border-white/10">
         <div className="flex items-center gap-3">
-          <h1 className="font-bold text-lg">Kitchen orders</h1>
+          <h1 className="font-bold text-lg">{tx.title}</h1>
           <QuickNav dark />
         </div>
         <div className="flex items-center gap-3 text-sm">
-          {lateCount > 0 && <span className="rounded-full bg-red-600 px-3 py-1 font-bold animate-pulse">⏰ {lateCount} late (over {alertMin} min)</span>}
-          {!online && <span className="flex items-center gap-1 text-red-400"><CloudOff className="w-4 h-4" /> No internet — retrying</span>}
+          <div className="flex rounded-full border border-white/30 overflow-hidden" role="group" aria-label="Language">
+            {(['en', 'mr'] as Lang[]).map((l) => (
+              <button key={l} onClick={() => setLang(l)} aria-pressed={lang === l}
+                className={cn('px-3 py-1.5 font-semibold', lang === l ? 'bg-white text-stone-900' : 'text-white/70')}>{l === 'en' ? 'EN' : 'मराठी'}</button>
+            ))}
+          </div>
+          {lateCount > 0 && <span className="rounded-full bg-red-600 px-3 py-1 font-bold animate-pulse">{tx.late(lateCount, alertMin)}</span>}
+          {!online && <span className="flex items-center gap-1 text-red-400"><CloudOff className="w-4 h-4" /> {tx.offline}</span>}
           <span className="text-white/50">{session.staff.name}</span>
-          <button onClick={() => { if (confirm('Log out of this device? You will need a PIN to log in again.')) { setSession(null); setSess(null); } }}><LogOut className="w-5 h-5" /></button>
+          <button onClick={() => { if (confirm(tx.logout)) { setSession(null); setSess(null); } }}><LogOut className="w-5 h-5" /></button>
         </div>
       </header>
 
       {!audioReady && (
         <p role="status" className="flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold px-4 py-2 text-sm">
-          <VolumeX className="w-4 h-4" /> Sound is always on. The browser just needs one touch anywhere on this screen to start it.
+          <VolumeX className="w-4 h-4" /> {tx.sound}
         </p>
       )}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3">
@@ -234,12 +267,12 @@ export default function KitchenPage() {
                     <div key={t.key} className={cn('rounded-xl p-3 bg-white text-stone-900 border-l-8', late && 'ring-4 ring-red-500 animate-pulse',
                       c.key === 'new' && 'border-amber-500', c.key === 'preparing' && 'border-blue-500', c.key === 'ready' && 'border-green-500')}>
                       <div className="flex items-center justify-between">
-                        <span className="text-xl font-extrabold">{t.table ?? SOURCE_LABEL[t.source]}</span>
+                        <span className="text-xl font-extrabold">{t.table ?? (t.source === 'takeaway' ? tx.takeaway : SOURCE_LABEL[t.source])}</span>
                         {c.key === 'ready' && took !== null
-                          ? <span className="text-sm font-semibold text-green-700">made in {took} min</span>
-                          : <span className={cn('text-sm font-semibold', late ? 'text-white bg-red-600 rounded px-2' : mins >= alertMin * 0.75 ? 'text-red-600' : 'text-stone-500')}>{late ? '⏰ ' : ''}{mins} min</span>}
+                          ? <span className="text-sm font-semibold text-green-700">{tx.madeIn(took)}</span>
+                          : <span className={cn('text-sm font-semibold', late ? 'text-white bg-red-600 rounded px-2' : mins >= alertMin * 0.75 ? 'text-red-600' : 'text-stone-500')}>{late ? '⏰ ' : ''}{tx.min(mins)}</span>}
                       </div>
-                      <p className="text-xs text-stone-500">#{t.bill_no}{t.round > 1 ? ` · add-on KOT ${t.round}` : ''}{t.customer_name ? ` · ${t.customer_name}` : ''}</p>
+                      <p className="text-xs text-stone-500">#{t.bill_no}{t.round > 1 ? ` · ${tx.addon(t.round)}` : ''}{t.customer_name ? ` · ${t.customer_name}` : ''}</p>
                       <ul className="mt-2 space-y-1">
                         {t.items.map((i) => {
                           const tickable = c.key !== 'new' && (i.kot_status === 'preparing' || i.kot_status === 'ready');
@@ -264,18 +297,18 @@ export default function KitchenPage() {
                         })}
                       </ul>
                       <div className="mt-3">
-                        {c.key === 'new' && <button className="w-full rounded-lg bg-blue-600 text-white font-bold py-3" onClick={() => move(t, 'preparing')}>Start preparing</button>}
+                        {c.key === 'new' && <button className="w-full rounded-lg bg-blue-600 text-white font-bold py-3" onClick={() => move(t, 'preparing')}>{tx.start}</button>}
                         {c.key === 'preparing' && (() => {
                           const live = t.items.filter((i) => i.kot_status !== 'served');
                           const doneN = live.filter((i) => i.kot_status === 'ready').length;
                           return (
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-stone-600">{doneN}/{live.length} prepared · tick each item</span>
-                              <button className="text-sm underline text-stone-600 px-2 py-2" onClick={() => tickAll(t)}>Tick all</button>
+                              <span className="text-sm font-semibold text-stone-600">{tx.progress(doneN, live.length)}</span>
+                              <button className="text-sm underline text-stone-600 px-2 py-2" onClick={() => tickAll(t)}>{tx.tickAll}</button>
                             </div>
                           );
                         })()}
-                        {c.key === 'ready' && <button className="w-full rounded-lg bg-stone-200 font-bold py-3" onClick={() => move(t, 'served')}>Picked up</button>}
+                        {c.key === 'ready' && <button className="w-full rounded-lg bg-stone-200 font-bold py-3" onClick={() => move(t, 'served')}>{tx.pickedUp}</button>}
                       </div>
                     </div>
                   );
@@ -285,7 +318,7 @@ export default function KitchenPage() {
           );
         })}
       </div>
-      {tickets.length === 0 && <p className="text-center text-white/40 mt-10">No pending orders</p>}
+      {tickets.length === 0 && <p className="text-center text-white/40 mt-10">{tx.empty}</p>}
     </main>
   );
 }
