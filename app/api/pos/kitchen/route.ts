@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
   const { data: st } = await supabase.from('settings').select('kot_alert_minutes').limit(1).maybeSingle();
   const { data, error } = await supabase
     .from('order_items')
-    .select('id, order_id, name, variation_name, addons, qty, note, kot_round, kot_status, created_at, ready_at, orders!inner(bill_no, source, table_id, status, customer_name, pos_tables(name))')
+    .select('id, order_id, name, variation_name, addons, qty, note, kot_round, kot_status, created_at, ready_at, menu_items(name_mr), orders!inner(bill_no, source, table_id, status, customer_name, pos_tables(name))')
     .in('kot_status', ['new', 'preparing', 'ready'])
     .eq('orders.status', 'open')
     .order('created_at');

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import { billText, whatsappLink } from '@/lib/pos/billText';
 import { normaliseLoyalty, type LoyaltyConfig } from '@/lib/pos/loyalty';
 import { describeRule, type MilestoneRule } from '@/lib/pos/milestones';
+import OrdersTable, { downloadCsv, fmtMin, kotTimes, minsBetween } from '@/components/pos/OrdersTable';
 import { AGGREGATORS_IN_POS, fromPrice, rupee, SOURCE_LABEL, type BillSettings, type AddonGroup, type Area, type Category, type Menu, type MenuItem, type OrderRow, type PosTable } from '@/lib/pos/types';
 
 type Tab = 'floor' | 'menu' | 'addons' | 'sales' | 'bill' | 'loyalty';
@@ -42,6 +43,7 @@ export default function PosAdminPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('floor');
+  useEffect(() => { if (new URLSearchParams(window.location.search).get('tab') === 'bills') setTab('sales'); }, []);
 
   useEffect(() => {
     createClient().auth.getUser().then(({ data: { user } }) => {
@@ -245,7 +247,7 @@ function MenuTab() {
 function ItemEditor({ item, menu, onClose, onSaved }: { item: Partial<MenuItem>; menu: Menu; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
     name: item.name ?? '', category_id: item.category_id ?? '', price: String(item.price ?? ''), short_code: item.short_code ?? '',
-    description: item.description ?? '', food_type: item.food_type ?? 'veg',
+    description: item.description ?? '', name_mr: item.name_mr ?? '', food_type: item.food_type ?? 'veg',
   });
   const [group, setGroup] = useState(item.variations?.[0]?.group_name ?? 'Preparation');
   const [vars, setVars] = useState<{ id?: string; name: string; price: string }[]>((item.variations ?? []).map((v) => ({ id: v.id, name: v.name, price: String(v.price) })));
@@ -360,6 +362,7 @@ function ItemEditor({ item, menu, onClose, onSaved }: { item: Partial<MenuItem>;
           </div>
         )}
 
+        <label className="text-sm">Name in Marathi (shown to staff on the order & kitchen screens)<input className={inp} value={f.name_mr} placeholder="उदा. कोल्ड कॉफी" onChange={(e) => setF({ ...f, name_mr: e.target.value })} /></label>
         <label className="text-sm">Description (optional)<textarea className={inp} rows={2} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></label>
 
         <div className="flex gap-2">
@@ -428,23 +431,6 @@ function AddonsTab() {
 
 /* ───────────── Bills ───────────── */
 
-const minsBetween = (a: string, b: string) => Math.max(0, Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000));
-const fmtMin = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`);
-
-/** Kitchen time per KOT round: from sending the KOT to the last item marked Ready. */
-function kotTimes(o: OrderRow) {
-  const rounds = new Map<number, { start: string; ready: string | null; pending: boolean }>();
-  for (const l of o.order_items ?? []) {
-    if (l.kot_status === 'cancelled') continue;
-    const r = rounds.get(l.kot_round) ?? { start: l.created_at, ready: null, pending: false };
-    if (l.created_at < r.start) r.start = l.created_at;
-    if (l.ready_at) { if (!r.ready || l.ready_at > r.ready) r.ready = l.ready_at; } else r.pending = true;
-    rounds.set(l.kot_round, r);
-  }
-  return Array.from(rounds.entries()).sort((a, b) => a[0] - b[0])
-    .map(([round, r]) => ({ round, mins: r.ready && !r.pending ? minsBetween(r.start, r.ready) : null }));
-}
-
 function timingStats(orders: OrderRow[], alertMin = 20) {
   const kots = orders.filter((o) => o.status !== 'cancelled').flatMap(kotTimes).map((k) => k.mins).filter((m): m is number => m !== null);
   const seats = orders.filter((o) => o.status === 'settled' && o.table_id && o.settled_at).map((o) => minsBetween(o.created_at, o.settled_at!));
@@ -457,6 +443,7 @@ function BillsTab() {
   const [date, setDate] = useState(today);
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
+  const [view, setView] = useState<'table' | 'list'>('table');
   const [bill, setBill] = useState<BillSettings>({ title: '', footer: '', address: '', phone: '', fssai: '', review_url: '' });
   const load = useCallback(async () => { try { setOrders((await api<{ orders: OrderRow[] }>(`/api/pos/orders?date=${date}`)).orders); } catch (e) { fail(e); } }, [date]);
   useEffect(() => { load(); }, [load]);
@@ -478,13 +465,22 @@ function BillsTab() {
 
   return (
     <div className="space-y-4">
-      <input type="date" className="rounded-lg border px-3 py-2 text-sm" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="date" className="rounded-lg border px-3 py-2 text-sm" value={date} max={today} onChange={(e) => setDate(e.target.value)} />
+        {(['table', 'list'] as const).map((v) => (
+          <button key={v} onClick={() => setView(v)} className={cn('rounded-full border px-3 py-1.5 text-sm', view === v ? 'bg-stone-900 text-white border-stone-900' : 'bg-white')}>
+            {v === 'table' ? 'Order-wise table' : 'Bill details'}
+          </button>
+        ))}
+        <Button size="sm" variant="outline" className="ml-auto" disabled={!orders.length} onClick={() => downloadCsv(orders, date)}>Download Excel (CSV)</Button>
+      </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         {[['Sales', rupee(s.total)], ['Bills', String(s.count)], ['Cash', rupee(s.cash)], ['UPI', rupee(s.upi)], ...(AGGREGATORS_IN_POS ? [['Zomato/Swiggy', rupee(s.online)]] : []), ['Discounts', rupee(s.discount)], ['Due (unpaid)', rupee(s.due)], ['Still open', String(s.open)], ['Cancelled', String(s.cancelled)],
           ['Avg kitchen time', s.avgKot !== null ? `${s.avgKot} min` : '—'], [`KOTs over ${bill.kot_alert_minutes ?? 20} min`, String(s.lateKots)], ['Avg time on table', s.avgTable !== null ? fmtMin(s.avgTable) : '—']].map(([l, v]) => (
           <div key={l} className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">{l}</p><p className="text-lg font-bold">{v}</p></div>
         ))}
       </div>
+      {view === 'table' ? <OrdersTable orders={orders} /> : (
       <div className="rounded-xl border divide-y">
         {orders.map((o) => (
           <div key={o.id}>
@@ -533,6 +529,7 @@ function BillsTab() {
         ))}
         {orders.length === 0 && <p className="p-4 text-sm text-muted-foreground">No bills on this day.</p>}
       </div>
+      )}
     </div>
   );
 }
