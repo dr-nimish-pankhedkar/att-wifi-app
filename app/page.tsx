@@ -67,42 +67,42 @@ export default function KioskPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900 flex flex-col items-center justify-between px-4 py-8 safe-area-inset">
+    <main className="h-screen overflow-hidden bg-gradient-to-b from-slate-900 via-blue-950 to-slate-900 flex flex-col items-center justify-between px-4 py-4 safe-area-inset">
 
-      <div className="text-center w-full pt-4 flex flex-col items-center gap-2">
+      <div className="text-center w-full flex flex-col items-center gap-1">
         {logoUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={logoUrl}
             alt={companyName}
-            className="w-16 h-16 object-contain rounded-xl"
+            className="w-12 h-12 object-contain rounded-xl"
           />
         )}
-        <h1 className="text-2xl font-bold text-white tracking-tight">{companyName}</h1>
-        <p className="text-4xl font-mono font-semibold text-white mt-1">
+        <h1 className="text-xl font-bold text-white tracking-tight">{companyName}</h1>
+        <p className="text-3xl font-mono font-semibold text-white">
           {formatTimeIST(now)}
         </p>
-        <p className="text-white/50 text-sm">{formatDateIST(now)}</p>
+        <p className="text-white/50 text-xs">{formatDateIST(now)}</p>
       </div>
 
-      <div className="w-full flex flex-col items-center gap-6">
-        <p className="text-white/70 text-base">Enter your PIN</p>
+      <div className="w-full flex flex-col items-center gap-3">
+        <p className="text-white/70 text-sm">Enter your PIN</p>
         <PinPad onSubmit={handlePinSubmit} loading={loading} />
       </div>
 
       {/* Bottom: inventory buttons + hint */}
-      <div className="flex flex-col items-center gap-3 pb-2 w-full">
-        <div className="flex gap-3 w-full max-w-xs">
+      <div className="flex flex-col items-center gap-2 w-full">
+        <div className="flex gap-2 w-full max-w-xs">
           <Link
             href="/pos"
-            className="flex-1 flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold rounded-2xl px-4 py-3 text-sm transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold rounded-2xl px-4 py-2 text-sm transition-all active:scale-95"
           >
             <ClipboardList className="w-4 h-4" />
             Take Orders
           </Link>
           <Link
             href="/kitchen"
-            className="flex-1 flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold rounded-2xl px-4 py-3 text-sm transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold rounded-2xl px-4 py-2 text-sm transition-all active:scale-95"
           >
             <ChefHat className="w-4 h-4" />
             Kitchen Screen
@@ -110,38 +110,38 @@ export default function KioskPage() {
         </div>
         <Link
           href="/pos/reviews"
-          className="w-full max-w-xs flex items-center justify-center gap-2 bg-green-600 text-white font-semibold rounded-2xl px-4 py-3 text-sm transition-all active:scale-95"
+          className="w-full max-w-xs flex items-center justify-center gap-2 bg-green-600 text-white font-semibold rounded-2xl px-4 py-2 text-sm transition-all active:scale-95"
         >
           <Star className="w-4 h-4" />
           Send Google review requests
         </Link>
-        <div className="flex gap-3 w-full max-w-xs">
+        <div className="flex gap-2 w-full max-w-xs">
           <Link
             href="/daily"
-            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-3 text-sm font-medium transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-2 text-sm font-medium transition-all active:scale-95"
           >
             <Salad className="w-4 h-4" />
             Daily Kitchen
           </Link>
           <Link
             href="/inventory"
-            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-3 text-sm font-medium transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-2 text-sm font-medium transition-all active:scale-95"
           >
             <Package className="w-4 h-4" />
             Stock Check
           </Link>
         </div>
-        <div className="flex gap-3 w-full max-w-xs">
+        <div className="flex gap-2 w-full max-w-xs">
           <Link
             href="/expenses"
-            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-3 text-sm font-medium transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-2 text-sm font-medium transition-all active:scale-95"
           >
             <IndianRupee className="w-4 h-4" />
             Expenses
           </Link>
           <Link
             href="/counter-cash"
-            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-3 text-sm font-medium transition-all active:scale-95"
+            className="flex-1 flex items-center justify-center gap-2 bg-white/10 border border-white/20 text-white/80 hover:bg-white/20 hover:text-white rounded-2xl px-4 py-2 text-sm font-medium transition-all active:scale-95"
           >
             <Banknote className="w-4 h-4" />
             Counter Cash
