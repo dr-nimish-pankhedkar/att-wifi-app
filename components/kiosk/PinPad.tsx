@@ -34,7 +34,7 @@ export default function PinPad({ onSubmit, loading }: PinPadProps) {
   );
 
   return (
-    <div className="flex flex-col items-center gap-8 w-full max-w-xs">
+    <div className="flex flex-col items-center gap-4 w-full max-w-xs">
       {/* PIN dots */}
       <div className="flex gap-5">
         {Array.from({ length: 4 }).map((_, i) => (
@@ -51,7 +51,7 @@ export default function PinPad({ onSubmit, loading }: PinPadProps) {
       </div>
 
       {/* Keypad grid — fills available width up to max-w-xs */}
-      <div className="grid grid-cols-3 gap-3 w-full px-2">
+      <div className="grid grid-cols-3 gap-2 w-full px-2">
         {KEYS.map((key, idx) => {
           if (key === '') return <div key={idx} />;
           return (
@@ -64,7 +64,7 @@ export default function PinPad({ onSubmit, loading }: PinPadProps) {
                 'bg-white/10 border border-white/20 text-white',
                 'active:scale-95 active:bg-white/25 transition-all duration-100',
                 'disabled:opacity-40 disabled:cursor-not-allowed',
-                'h-16 sm:h-20', // taller on larger screens
+                'h-12 sm:h-14', // taller on larger screens
                 key === 'del' && 'text-lg'
               )}
             >
