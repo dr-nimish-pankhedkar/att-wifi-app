@@ -89,6 +89,8 @@ const TEXT = {
     start: 'Start preparing', progress: (d: number, t: number) => `${d}/${t} prepared · tick each item`, tickAll: 'Tick all',
     pickedUp: 'Picked up', empty: 'No pending orders', takeaway: 'Takeaway',
     logout: 'Log out of this device? You will need a PIN to log in again.',
+    alertsOn: 'Rings even when app is closed ✓', alertsOff: 'Turn on ring when app is closed', alertsBlocked: 'Notifications are blocked — allow them in Chrome site settings',
+    testSound: 'Test sounds', testClosed: 'Test closed-app ring',
   },
   mr: {
     title: 'किचन ऑर्डर्स', new: 'नवीन', preparing: 'बनत आहे', ready: 'तयार',
@@ -98,11 +100,19 @@ const TEXT = {
     start: 'बनवायला सुरुवात करा', progress: (d: number, t: number) => `${d}/${t} तयार · प्रत्येक पदार्थावर टिक करा`, tickAll: 'सगळे टिक करा',
     pickedUp: 'घेऊन गेले', empty: 'कोणतीही ऑर्डर बाकी नाही', takeaway: 'पार्सल',
     logout: 'या डिव्हाइसवरून लॉग आउट करायचे? पुन्हा लॉग इन करायला PIN लागेल.',
+    alertsOn: 'अ‍ॅप बंद असतानाही रिंग वाजेल ✓', alertsOff: 'अ‍ॅप बंद असताना रिंग चालू करा', alertsBlocked: 'नोटिफिकेशन बंद आहेत — Chrome site settings मध्ये Allow करा',
+    testSound: 'आवाज तपासा', testClosed: 'बंद अ‍ॅप रिंग तपासा',
   },
 } as const;
 type Lang = keyof typeof TEXT;
 
 function minutesSince(iso: string, now: number) { return Math.max(0, Math.floor((now - new Date(iso).getTime()) / 60000)); }
+
+function b64ToBytes(b64: string) {
+  const pad = '='.repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
 
 export default function KitchenPage() {
   const [session, setSess] = useState<StoredSession | null>(null);
@@ -112,6 +122,33 @@ export default function KitchenPage() {
   useEffect(() => { try { if (localStorage.getItem('kitchen.lang') === 'mr') setLangState('mr'); } catch { /* storage blocked */ } }, []);
   const setLang = (l: Lang) => { setLangState(l); try { localStorage.setItem('kitchen.lang', l); } catch { /* ignore */ } };
   const tx = TEXT[lang];
+  const [push, setPush] = useState<'on' | 'off' | 'blocked' | 'unsupported'>('off');
+
+  // Closed-app alerts: this device subscribes to Web Push; the server rings it on every new KOT.
+  const checkPush = useCallback(async () => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { setPush('unsupported'); return; }
+    if (Notification.permission === 'denied') { setPush('blocked'); return; }
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = await reg?.pushManager.getSubscription();
+    setPush(sub && Notification.permission === 'granted' ? 'on' : 'off');
+    if (sub && Notification.permission === 'granted') posApi('/api/pos/push', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }) }).catch(() => {});
+  }, []);
+  async function enablePush() {
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') { setPush(perm === 'denied' ? 'blocked' : 'off'); return; }
+      const reg = await navigator.serviceWorker.ready;
+      const { publicKey } = await posApi<{ publicKey: string }>('/api/pos/push');
+      const sub = (await reg.pushManager.getSubscription()) ?? await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) });
+      await posApi('/api/pos/push', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }) });
+      setPush('on'); toast.success(tx.alertsOn);
+    } catch (e) { toast.error((e as Error).message); }
+  }
+  async function testClosed() {
+    try { const r = await posApi<{ sent: number }>('/api/pos/push', { method: 'POST', body: JSON.stringify({ test: true }) }); toast.success(`Sent to ${Math.max(0, r.sent)} device(s) — lock the screen to hear it`); }
+    catch (e) { toast.error((e as Error).message); }
+  }
+  function testSounds() { ctx(); bell(); setTimeout(() => lateRing(), 3600); setTimeout(() => setAudioReady(soundOn()), 100); }
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [online, setOnline] = useState(true);
   const [now, setNow] = useState(Date.now());
@@ -157,6 +194,7 @@ export default function KitchenPage() {
     load();
     keepAwake();
     ctx();
+    checkPush().catch(() => {});
     setTimeout(() => setAudioReady(soundOn()), 300);
     const clock = setInterval(() => { setNow(Date.now()); keepAwake(); setAudioReady(soundOn()); }, 15000);
     const vis = () => { if (document.visibilityState === 'visible') { keepAwake(); load(); } };
@@ -171,7 +209,7 @@ export default function KitchenPage() {
       window.removeEventListener('keydown', touch);
       wakeLock.current?.release().catch(() => {}); wakeLock.current = null;
     };
-  }, [live, load, keepAwake]);
+  }, [live, load, keepAwake, checkPush]);
 
   usePosLive(load, live, FALLBACK_POLL_MS);
 
@@ -246,6 +284,13 @@ export default function KitchenPage() {
         </div>
       </header>
 
+      <div className="flex flex-wrap items-center gap-2 px-4 py-2 border-b border-white/10 text-sm">
+        {push === 'on' && <span className="rounded-full bg-green-700/60 px-3 py-1">{tx.alertsOn}</span>}
+        {push === 'off' && <button onClick={enablePush} className="rounded-full bg-amber-500 text-black font-semibold px-3 py-1.5">{tx.alertsOff}</button>}
+        {push === 'blocked' && <span className="rounded-full bg-red-700/70 px-3 py-1">{tx.alertsBlocked}</span>}
+        <button onClick={testSounds} className="rounded-full border border-white/30 px-3 py-1.5">🔔 {tx.testSound}</button>
+        {push === 'on' && <button onClick={testClosed} className="rounded-full border border-white/30 px-3 py-1.5">📳 {tx.testClosed}</button>}
+      </div>
       {!audioReady && (
         <p role="status" className="flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold px-4 py-2 text-sm">
           <VolumeX className="w-4 h-4" /> {tx.sound}

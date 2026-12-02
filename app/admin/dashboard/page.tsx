@@ -34,6 +34,7 @@ interface StaffMember {
   designation: string | null;
   photo_url: string | null;
   shift_id: string | null;
+  role: string;
 }
 
 interface Holiday {
@@ -164,7 +165,7 @@ export default function DashboardPage() {
       fetch(`/api/holidays?year=${year}`).then((r) => r.json()),
       fetch('/api/settings').then((r) => r.json()),
     ]);
-    setStaff(staffRes.staff ?? []);
+    setStaff((staffRes.staff ?? []).filter((s: StaffMember) => s.role !== 'founder'));
     if (monthRes.error) toast.error(`Attendance load failed: ${monthRes.error}`);
     setMonthRecords(monthRes.records ?? []);
     setHolidays(holidaysRes.holidays ?? []);

@@ -311,7 +311,7 @@ export default function StaffDetailPage() {
   return (
     <div className="flex min-h-screen">
       <AdminNav />
-      <main className="flex-1 p-6 overflow-auto max-w-3xl">
+      <main className="flex-1 p-4 sm:p-6 overflow-auto max-w-3xl">
         <div className="flex items-center gap-3 mb-6">
           <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="w-4 h-4" />
@@ -338,11 +338,11 @@ export default function StaffDetailPage() {
         </div>
 
         <Tabs defaultValue="profile">
-          <TabsList className="mb-2">
+          <TabsList className="mb-2 flex-wrap h-auto gap-1">
             <TabsTrigger value="profile">Profile</TabsTrigger>
             <TabsTrigger value="salary">Salary</TabsTrigger>
             <TabsTrigger value="leaves">Leaves</TabsTrigger>
-            <TabsTrigger value="documents">Documents</TabsTrigger>
+            <TabsTrigger value="documents">Docs</TabsTrigger>
           </TabsList>
 
           {/* ─── PROFILE TAB ─── */}
@@ -350,7 +350,7 @@ export default function StaffDetailPage() {
             <Card>
               <CardHeader><CardTitle>Personal Details</CardTitle></CardHeader>
               <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <Label>Full Name</Label>
                     <Input value={profileForm.name} onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })} />
@@ -360,7 +360,7 @@ export default function StaffDetailPage() {
                     <Input value={profileForm.designation} onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })} />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <Label>Date of Joining</Label>
                     <Input type="date" value={profileForm.date_of_joining} onChange={(e) => setProfileForm({ ...profileForm, date_of_joining: e.target.value })} />
@@ -370,7 +370,7 @@ export default function StaffDetailPage() {
                     <Input type="date" value={profileForm.birthdate} onChange={(e) => setProfileForm({ ...profileForm, birthdate: e.target.value })} />
                   </div>
                 </div>
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <Label className="text-destructive">Last Working Date</Label>
                     <Input type="date" value={profileForm.last_date} onChange={(e) => setProfileForm({ ...profileForm, last_date: e.target.value })} />
@@ -438,7 +438,7 @@ export default function StaffDetailPage() {
               <Card>
                 <CardHeader><CardTitle>Base Salary Components</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <Label>Base Pay (₹/month)</Label>
                       <Input type="number" min={0} value={salaryForm.base_pay} onChange={(e) => setSalaryForm({ ...salaryForm, base_pay: e.target.value })} placeholder="0" />
@@ -473,7 +473,7 @@ export default function StaffDetailPage() {
                 {showOverride && (
                   <CardContent className="space-y-3">
                     <p className="text-xs text-muted-foreground">Leave a field blank to use the standard amount.</p>
-                    <div className="grid grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
                         <Label>Base Pay Override</Label>
                         <Input type="number" min={0} value={overrideForm.base_pay_override} onChange={(e) => setOverrideForm({ ...overrideForm, base_pay_override: e.target.value })} placeholder={String(salary.base_pay)} />
@@ -548,7 +548,7 @@ export default function StaffDetailPage() {
               <Card>
                 <CardHeader><CardTitle className="text-base">Record Leave / Grant Comp Off</CardTitle></CardHeader>
                 <CardContent className="space-y-3">
-                  <div className="grid grid-cols-3 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <Label>Date</Label>
                       <Input type="date" value={newLeave.leave_date} onChange={(e) => setNewLeave({ ...newLeave, leave_date: e.target.value })} />
