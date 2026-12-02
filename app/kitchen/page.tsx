@@ -39,21 +39,28 @@ function out(c: AudioContext) {
   return comp;
 }
 
-/** NEW KOT — a loud ringing bell, struck three times (ding… ding… ding…), about 3 seconds. */
+/** NEW KOT — a big electric "trrrring… trrrring" bell (like a school / shop-door bell), about 4 seconds. */
 function bell() {
   const c = ctx(); if (!c) return;
   const dest = out(c);
-  const partials = [[1, 1], [2.76, 0.6], [5.4, 0.4], [8.93, 0.25]]; // bell overtones
-  [0, 0.9, 1.8].forEach((at) => {
-    const t = c.currentTime + at;
+  const partials: [number, number][] = [[1, 1], [2.32, 0.7], [4.25, 0.45], [6.8, 0.3]]; // bright metal bell
+  const base = 1050;
+  [[0, 1.7], [2.2, 1.7]].forEach(([at, len]) => {
+    const t0 = c.currentTime + at;
+    const strike = c.createGain(); strike.connect(dest);
+    // clapper hits the bell ~18 times a second: sharp attack, quick decay, repeat
+    strike.gain.setValueAtTime(0.0001, t0);
+    for (let t = 0; t < len; t += 0.055) {
+      strike.gain.setValueAtTime(0.9, t0 + t);
+      strike.gain.exponentialRampToValueAtTime(0.25, t0 + t + 0.05);
+    }
+    strike.gain.setValueAtTime(0.9, t0 + len);
+    strike.gain.exponentialRampToValueAtTime(0.0001, t0 + len + 0.6); // ring-out
     for (const [mult, amp] of partials) {
       const o = c.createOscillator(); const g = c.createGain();
-      o.type = 'sine'; o.frequency.value = 830 * mult;
-      o.connect(g); g.connect(dest);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(amp, t + 0.005);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
-      o.start(t); o.stop(t + 1.45);
+      o.type = 'sine'; o.frequency.value = base * mult; g.gain.value = amp;
+      o.connect(g); g.connect(strike);
+      o.start(t0); o.stop(t0 + len + 0.65);
     }
   });
 }
@@ -229,8 +236,14 @@ export default function KitchenPage() {
       lastRing.current = Date.now();
       keys.forEach((k) => rungFor.current.add(k));
       alarm();
+      if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
+        navigator.serviceWorker?.getRegistration().then((reg) => reg?.showNotification(`⏰ ${keys.length} KOT late (over ${alertMin} min)`, {
+          body: 'Open the kitchen screen', tag: 'late-kot', requireInteraction: true,
+          icon: '/icons/icon-192x192.png', data: { url: '/kitchen' },
+        } as NotificationOptions)).catch(() => {});
+      }
     }
-  }, [now, lateSig, live]);
+  }, [now, lateSig, live, alertMin]);
 
   /** Tick / untick one item while preparing. When every item is ticked the ticket moves to Ready by itself. */
   async function toggleItem(i: TicketItem) {
