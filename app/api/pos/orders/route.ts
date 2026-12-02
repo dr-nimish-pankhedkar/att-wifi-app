@@ -7,6 +7,7 @@ import { bad, requirePosUser, unauthorized } from '@/lib/pos/auth';
 import { loadMenuCached, priceLines } from '@/lib/pos/menu';
 import { ORDER_SELECT } from '@/lib/pos/orders';
 import { notifyPos } from '@/lib/pos/notify';
+import { pushKitchen } from '@/lib/pos/push';
 import type { CartLineInput, OrderSource } from '@/lib/pos/types';
 
 const SOURCES: OrderSource[] = ['dine_in', 'takeaway', 'zomato', 'swiggy'];
@@ -107,5 +108,13 @@ export async function POST(request: NextRequest) {
     supabase.from('orders').select(ORDER_SELECT).eq('id', orderId!).single(),
     notifyPos('order'),
   ]);
+  // Ring kitchen devices even when the kitchen screen is closed.
+  const o = order as unknown as { bill_no?: number; pos_tables?: { name: string } | null } | null;
+  const where = o?.pos_tables?.name ?? (source === 'takeaway' ? 'Takeaway' : source);
+  await pushKitchen(supabase, {
+    title: `🔔 New KOT · ${where}${round > 1 ? ` (KOT ${round})` : ''}`,
+    body: priced.map((p) => `${p.qty}× ${p.name}`).join(', ').slice(0, 180),
+    tag: `kot-${orderId}-${round}`, kind: 'new',
+  });
   return NextResponse.json({ order }, { status: 201 });
 }
