@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRightLeft, ChefHat, CloudOff, LogOut, Minus, Plus, Receipt, RefreshCw, Search, ShoppingBag, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRightLeft, ChefHat, CloudOff, LogOut, Minus, Plus, Receipt, RefreshCw, Search, ShoppingBag, StickyNote, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PosLogin from '@/components/pos/PosLogin';
@@ -232,6 +232,7 @@ function OrderScreen({
   const [showCart, setShowCart] = useState(false);
   const [settling, setSettling] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [noteOpen, setNoteOpen] = useState<number | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   // Opened via a table's "Bill" button: jump straight to the bill once the order has loaded.
   const autoBill = useRef(target.kind === 'order' && !!target.openBill);
@@ -463,51 +464,57 @@ function OrderScreen({
       )}
 
       <Dialog open={showCart} onOpenChange={setShowCart}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Confirm order · {title}</DialogTitle>
-            <p className="text-sm text-muted-foreground">Read this back to the customer, then send it to the kitchen.</p>
+        {/* Fits one screen: header and buttons stay put; only a long item list scrolls inside. */}
+        <DialogContent className="flex flex-col gap-2 p-3 sm:p-4 max-h-[96dvh] h-auto">
+          <DialogHeader className="space-y-0 text-left">
+            <DialogTitle className="text-base">Confirm order · {title}</DialogTitle>
+            <p className="text-xs text-muted-foreground">Read it back to the customer, then send.</p>
           </DialogHeader>
-          <ul className="divide-y">
+          <ul className="divide-y overflow-y-auto min-h-0 flex-1 -mx-1 px-1">
             {cart.map((l, idx) => (
-              <li key={idx} className="py-3">
-                <div className="flex items-start gap-3">
-                  <span className="text-xl font-bold w-8 text-center shrink-0">{l.qty}×</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-base font-semibold leading-tight">{l.item.name}{l.item.name_mr && <span className="block text-sm font-normal text-stone-700">{l.item.name_mr}</span>}</p>
-                    {l.variation_name && <p className={cn('text-sm', l.variation_name !== 'Regular' && 'font-semibold text-red-700')}>{l.variation_name}</p>}
-                    {l.addons.length > 0 && <p className="text-sm text-muted-foreground">+ {l.addons.map((a) => a.name).join(', ')}</p>}
-                    <input className="mt-1 w-full rounded border px-2 py-1 text-sm" placeholder="Note for kitchen (e.g. less spicy)" maxLength={200}
-                      value={l.note} onChange={(e) => setCart((c) => c.map((x, i) => (i === idx ? { ...x, note: e.target.value } : x)))} />
+              <li key={idx} className="py-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button aria-label="Less" className="h-8 w-8 rounded-full border flex items-center justify-center"
+                      onClick={() => setCart((c) => c.flatMap((x, i) => (i !== idx ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}><Minus className="w-4 h-4" /></button>
+                    <span className="w-6 text-center font-bold">{l.qty}</span>
+                    <button aria-label="More" className="h-8 w-8 rounded-full border flex items-center justify-center"
+                      onClick={() => setCart((c) => c.map((x, i) => (i === idx ? { ...x, qty: Math.min(99, x.qty + 1) } : x)))}><Plus className="w-4 h-4" /></button>
+                  </div>
+                  <div className="flex-1 min-w-0 leading-tight">
+                    <p className="text-sm font-semibold truncate">{l.item.name}{l.item.name_mr && <span className="font-normal text-stone-600"> · {l.item.name_mr}</span>}</p>
+                    {(l.variation_name || l.addons.length > 0) && (
+                      <p className="text-xs truncate">
+                        {l.variation_name && <span className={cn(l.variation_name !== 'Regular' && 'font-semibold text-red-700')}>{l.variation_name}</span>}
+                        {l.addons.length > 0 && <span className="text-muted-foreground">{l.variation_name ? ' · ' : ''}+ {l.addons.map((a) => a.name).join(', ')}</span>}
+                      </p>
+                    )}
                   </div>
                   <span className="text-sm font-medium shrink-0">{rupee(l.unit * l.qty)}</span>
+                  <button aria-label={`Note for ${l.item.name}`} onClick={() => setNoteOpen((n) => (n === idx ? null : idx))}
+                    className={cn('h-8 w-8 rounded-full flex items-center justify-center shrink-0', l.note ? 'bg-amber-100 text-amber-800' : 'text-muted-foreground')}><StickyNote className="w-4 h-4" /></button>
+                  <button aria-label={`Remove ${l.item.name}`} onClick={() => setCart((c) => c.filter((_, i) => i !== idx))}
+                    className="h-8 w-8 rounded-full flex items-center justify-center text-red-600 shrink-0"><X className="w-4 h-4" /></button>
                 </div>
-                <div className="flex items-center justify-end gap-2 mt-2">
-                  <button className="text-xs text-red-600 mr-auto pl-11" onClick={() => setCart((c) => c.filter((_, i) => i !== idx))}>Remove</button>
-                  <button className="h-9 w-9 rounded-full border flex items-center justify-center"
-                    onClick={() => setCart((c) => c.flatMap((x, i) => (i !== idx ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}><Minus className="w-4 h-4" /></button>
-                  <span className="w-6 text-center font-semibold">{l.qty}</span>
-                  <button className="h-9 w-9 rounded-full border flex items-center justify-center"
-                    onClick={() => setCart((c) => c.map((x, i) => (i === idx ? { ...x, qty: Math.min(99, x.qty + 1) } : x)))}><Plus className="w-4 h-4" /></button>
-                </div>
+                {(noteOpen === idx || l.note) && (
+                  <input autoFocus={noteOpen === idx} className="mt-1 w-full rounded border px-2 py-1 text-sm" placeholder="Note for kitchen (e.g. less spicy)" maxLength={200}
+                    value={l.note} onChange={(e) => setCart((c) => c.map((x, i) => (i === idx ? { ...x, note: e.target.value } : x)))} />
+                )}
               </li>
             ))}
           </ul>
-          <div className="flex justify-between text-base font-bold border-t pt-2">
-            <span>{cartCount} item{cartCount === 1 ? '' : 's'}</span><span>{rupee(cartTotal)}</span>
-          </div>
-          {needsCustomer && (
-            <div className="rounded-lg bg-muted/50 p-3 space-y-2">
-              <p className="text-sm font-medium">Customer name & number <span className="font-normal text-muted-foreground">(for points & offers · optional)</span></p>
-              <TakeawayCustomer value={customer} onChange={setCustomer} />
+          <div className="shrink-0 space-y-2 border-t pt-2">
+            <div className="flex justify-between text-base font-bold">
+              <span>{cartCount} item{cartCount === 1 ? '' : 's'}{order ? <span className="text-xs font-normal text-muted-foreground"> · add-on to bill #{order.bill_no}</span> : null}</span>
+              <span>{rupee(cartTotal)}</span>
             </div>
-          )}
-          {order && <p className="text-xs text-muted-foreground -mt-2">This is an add-on to bill #{order.bill_no}; earlier items are already with the kitchen.</p>}
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="outline" className="h-12" onClick={() => setShowCart(false)}><Plus className="w-4 h-4 mr-1" /> Add more</Button>
-            <Button className="h-12" disabled={sending || !cart.length} onClick={sendKot}>
-              <ChefHat className="w-4 h-4 mr-1" /> {sending ? 'Sending…' : 'Confirm & send'}
-            </Button>
+            {needsCustomer && <TakeawayCustomer value={customer} onChange={setCustomer} />}
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="outline" className="h-12" onClick={() => setShowCart(false)}><Plus className="w-4 h-4 mr-1" /> Add more</Button>
+              <Button className="h-12" disabled={sending || !cart.length} onClick={sendKot}>
+                <ChefHat className="w-4 h-4 mr-1" /> {sending ? 'Sending…' : 'Confirm & send'}
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
