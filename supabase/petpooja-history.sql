@@ -1,0 +1,2 @@
+-- Archive of PetPooja exports (Dec 2025 – Nov 2026), filled from Admin → PetPooja history.
+-- Tables: pp_orders (pk invoice_no, ordered_at), pp_order_items (pk invoice_no, ordered_at, status, line_no), pp_daily (pk day), pp_customer_spend (pk phone). RLS on, no policies.
