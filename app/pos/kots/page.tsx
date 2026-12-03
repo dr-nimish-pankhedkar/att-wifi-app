@@ -75,6 +75,13 @@ export default function KotsPage() {
     } catch (e) { toast.error((e as Error).message); } finally { setBusy(false); load(); }
   }
 
+  async function reduceOne(i: Item) {
+    const reason = ask(`1 × ${i.name} (keep ${i.qty - 1})`); if (!reason) return;
+    setBusy(true);
+    try { await posApi(`/api/pos/order-items/${i.id}`, { method: 'PATCH', body: JSON.stringify({ qty: i.qty - 1, reason }) }); toast.success(`${i.name}: now ${i.qty - 1}`); }
+    catch (e) { toast.error((e as Error).message); } finally { setBusy(false); load(); }
+  }
+
   async function cancelKot(k: Kot) {
     const todo = k.items.filter((i) => ['new', 'preparing', 'ready'].includes(i.kot_status));
     if (!todo.length) return;
@@ -142,6 +149,10 @@ export default function KotsPage() {
                       )}
                     </div>
                     <span className={cn('text-xs rounded-full px-2 py-0.5 shrink-0', STATUS[i.kot_status].cls)}>{STATUS[i.kot_status].label}</span>
+                    {isOpen && i.qty > 1 && ['new', 'preparing', 'ready'].includes(i.kot_status) && (
+                      <button type="button" disabled={busy} onClick={() => reduceOne(i)} aria-label={`Cancel one ${i.name}`}
+                        className="shrink-0 h-9 px-2 -my-2 rounded-full border border-red-300 text-red-700 text-xs font-semibold">−1</button>
+                    )}
                     {isOpen && ['new', 'preparing', 'ready'].includes(i.kot_status) && (
                       <button type="button" disabled={busy} onClick={() => cancelItem(i)} aria-label={`Cancel ${i.name}`}
                         className="shrink-0 w-11 h-11 -my-2 flex items-center justify-center rounded-full text-red-600 active:bg-red-50">
