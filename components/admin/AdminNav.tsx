@@ -19,6 +19,7 @@ const NAV = [
   { label: 'Consumption', href: '/admin/consumption', icon: BarChart2 },
   { label: 'Expenses', href: '/admin/expenses', icon: IndianRupee },
   { label: 'Reports', href: '/admin/reports', icon: FileText },
+  { label: 'PetPooja history', href: '/admin/petpooja', icon: FileText },
   { label: 'Settings', href: '/admin/settings', icon: Settings },
 ];
 
