@@ -18,7 +18,7 @@ import {
 } from '@/lib/pos/client';
 import { billText, whatsappLink } from '@/lib/pos/billText';
 import { describeRule, type CustomerReward, type MilestoneProgress } from '@/lib/pos/milestones';
-import { AGGREGATORS_IN_POS, channelPrice, fromPrice, rupee, SOURCE_LABEL, type Area, type BillSettings, type Menu, type MenuItem, type OrderRow, type OrderSource, type PaymentMode, type PosTable } from '@/lib/pos/types';
+import { AGGREGATORS_IN_POS, channelPrice, fromPrice, rupee, SOURCE_LABEL, type Area, type BillSettings, type Menu, type MenuItem, type OrderItemRow, type OrderRow, type OrderSource, type PaymentMode, type PosTable } from '@/lib/pos/types';
 
 interface OpenOrder { id: string; bill_no: number; source: OrderSource; table_id: string | null; total: number; created_at: string; customer_name: string | null; ready: boolean; pending: boolean }
 interface Floor { areas: Area[]; tables: PosTable[]; open_orders: OpenOrder[] }
@@ -551,7 +551,7 @@ function OrderScreen({
 
       {order && (
         <SettleDialog open={settling} order={order} bill={menu?.bill ?? { title: '', footer: '', address: '', phone: '', fssai: '', review_url: '' }} tableName={tableName}
-          onClose={() => setSettling(false)} onError={onError}
+          onClose={() => setSettling(false)} onError={onError} onChanged={loadOrder}
           onDone={(closed) => { setSettling(false); if (closed) onBack(order.id); else loadOrder(); }} />
       )}
     </main>
@@ -569,10 +569,26 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 
 /* ───────────────────────── Settle bill ───────────────────────── */
 
-function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError }: {
+function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError, onChanged }: {
   open: boolean; order: OrderRow; bill: BillSettings; tableName?: string;
-  onClose: () => void; onDone: (closed: boolean) => void; onError: (e: unknown) => void;
+  onClose: () => void; onDone: (closed: boolean) => void; onError: (e: unknown) => void; onChanged: () => Promise<void> | void;
 }) {
+  const [qtyBusy, setQtyBusy] = useState<string | null>(null);
+  /** Final +/− on the bill. Fewer asks for a reason; the removed part is kept as a cancelled line. */
+  async function changeQty(l: OrderItemRow, qty: number) {
+    let reason: string | undefined;
+    if (qty < l.qty) {
+      const r = prompt(`Why remove ${l.qty - qty} × ${l.name}?`);
+      if (!r?.trim()) return;
+      reason = r.trim();
+    }
+    setQtyBusy(l.id);
+    try {
+      const res = await posApi<{ order_cancelled?: boolean }>(`/api/pos/order-items/${l.id}`, { method: 'PATCH', body: JSON.stringify({ qty, reason }) });
+      if (res.order_cancelled) { toast.success('All items removed — bill cancelled, table is free'); onDone(true); return; }
+      await onChanged();
+    } catch (e) { onError(e); } finally { setQtyBusy(null); }
+  }
   const [paid, setPaid] = useState<OrderRow | null>(null);
   const [discount, setDiscount] = useState('0');
   const [mode, setMode] = useState<PaymentMode>('upi');
@@ -692,11 +708,19 @@ function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError }
         <DialogHeader><DialogTitle>Bill #{order.bill_no}</DialogTitle></DialogHeader>
         <div className="text-sm space-y-1">
           {lines.map((l) => (
-            <div key={l.id} className="flex justify-between gap-2">
-              <span>{l.qty} × {l.name}{l.variation_name ? ` (${l.variation_name})` : ''}{l.addons.length ? ` + ${l.addons.map((a) => a.name).join(', ')}` : ''}</span>
-              <span>{rupee(Number(l.price) * l.qty)}</span>
+            <div key={l.id} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 shrink-0">
+                <button type="button" aria-label={`One less ${l.name}`} disabled={qtyBusy === l.id} onClick={() => changeQty(l, l.qty - 1)}
+                  className="h-8 w-8 rounded-full border flex items-center justify-center disabled:opacity-40"><Minus className="w-4 h-4" /></button>
+                <span className="w-6 text-center font-bold">{l.qty}</span>
+                <button type="button" aria-label={`One more ${l.name}`} disabled={qtyBusy === l.id} onClick={() => changeQty(l, l.qty + 1)}
+                  className="h-8 w-8 rounded-full border flex items-center justify-center disabled:opacity-40"><Plus className="w-4 h-4" /></button>
+              </div>
+              <span className="flex-1 min-w-0 leading-tight">{l.name}{l.variation_name && l.variation_name !== 'Regular' ? ` (${l.variation_name})` : ''}{l.addons.length ? <span className="text-muted-foreground"> + {l.addons.map((a) => a.name).join(', ')}</span> : ''}</span>
+              <span className="shrink-0">{rupee(Number(l.price) * l.qty)}</span>
             </div>
           ))}
+          <p className="text-xs text-muted-foreground">Use − / + to correct quantities before payment. Removing asks for a reason.</p>
           <div className="flex justify-between border-t pt-2 font-medium"><span>Subtotal</span><span>{rupee(subtotal)}</span></div>
           <div className="flex justify-between items-center"><span>Discount ₹</span>
             <input className="w-24 rounded border px-2 py-1 text-right" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value)} />
