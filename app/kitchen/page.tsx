@@ -303,6 +303,7 @@ export default function KitchenPage() {
         {push === 'blocked' && <span className="rounded-full bg-red-700/70 px-3 py-1">{tx.alertsBlocked}</span>}
         <button onClick={testSounds} className="rounded-full border border-white/30 px-3 py-1.5">🔔 {tx.testSound}</button>
         {push === 'on' && <button onClick={testClosed} className="rounded-full border border-white/30 px-3 py-1.5">📳 {tx.testClosed}</button>}
+        <a href="/sounds/cafe-tan-90-kot-bell.wav" download className="rounded-full border border-white/30 px-3 py-1.5">⬇ {lang === 'mr' ? 'बेलचा आवाज डाउनलोड करा' : 'Download bell sound'}</a>
       </div>
       {!audioReady && (
         <p role="status" className="flex items-center justify-center gap-2 bg-amber-500 text-black font-semibold px-4 py-2 text-sm">
