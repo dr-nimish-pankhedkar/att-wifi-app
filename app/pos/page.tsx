@@ -356,6 +356,210 @@ function OrderScreen({
     return Array.from(m.entries()).sort((a, b) => a[0] - b[0]);
   }, [order]);
 
+  const tile = (i: MenuItem) => {
+    const inCart = cart.filter((l) => l.item.id === i.id).reduce((s, l) => s + l.qty, 0);
+    return (
+      <button key={i.id} onClick={() => addSimple(i)} disabled={!i.in_stock}
+        className={cn('relative rounded-xl border bg-white p-3 text-left min-h-[72px] active:scale-[0.98] transition',
+          !i.in_stock && 'opacity-40', inCart > 0 && 'border-primary ring-1 ring-primary')}>
+        <span className={cn('absolute top-2 right-2 h-3 w-3 border flex items-center justify-center', i.food_type === 'veg' ? 'border-green-600' : 'border-red-600')}>
+          <span className={cn('h-1.5 w-1.5 rounded-full', i.food_type === 'veg' ? 'bg-green-600' : 'bg-red-600')} />
+        </span>
+        <p className="text-sm font-medium pr-4 leading-tight">{i.name}</p>
+        {i.name_mr && <p className="text-sm text-stone-700 leading-tight mt-0.5">{i.name_mr}</p>}
+        <p className="text-xs text-muted-foreground mt-1">
+          {i.variations.length > 1 ? `from ${rupee(fromPrice(i, source))}` : rupee(fromPrice(i, source))}{!i.in_stock && ' · out of stock'}
+        </p>
+        {inCart > 0 && <span className="absolute bottom-2 right-2 text-xs font-bold text-primary">×{inCart}</span>}
+      </button>
+    );
+  };
+  /** Menu items: sectioned like the printed card for "All", flat for a category or search. */
+  const menuList = (grid: string) => {
+    if (!menu) return null;
+    if (cat === 'all' && !q.trim()) {
+      return menu.categories.map((c) => {
+        const list = items.filter((i) => i.category_id === c.id);
+        if (!list.length) return null;
+        return (
+          <section key={c.id} className="mb-4">
+            <h3 className="px-3 pb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{c.name}</h3>
+            <div className={grid}>{list.map(tile)}</div>
+          </section>
+        );
+      });
+    }
+    return <div className={grid}>{items.map(tile)}</div>;
+  };
+
+  const wide = useWide();
+  const dialogs = (
+    <>
+      <Dialog open={moving} onOpenChange={setMoving}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader><DialogTitle>Move bill #{order?.bill_no} to…</DialogTitle></DialogHeader>
+          <p className="text-sm text-muted-foreground -mt-2">All items, KOTs and the bill move together. {tableName ? `Table ${tableName} becomes free.` : ''}</p>
+          {(floor?.areas ?? []).map((a) => {
+            const busy = new Set((floor?.open_orders ?? []).map((o) => o.table_id));
+            const free = (floor?.tables ?? []).filter((t) => t.area_id === a.id && t.id !== tableId);
+            if (!free.length) return null;
+            return (
+              <div key={a.id}>
+                <p className="text-sm font-semibold text-muted-foreground mb-1">{a.name}</p>
+                <div className="grid grid-cols-4 gap-2">
+                  {free.map((t) => {
+                    const taken = busy.has(t.id);
+                    return (
+                      <button key={t.id} disabled={taken || moveBusy} onClick={() => moveTo(t)}
+                        className={cn('h-14 rounded-xl border-2 font-bold', taken ? 'border-stone-200 text-stone-300' : 'border-stone-900 active:bg-stone-100')}>
+                        {t.name}{taken && <span className="block text-[10px] font-normal">occupied</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </DialogContent>
+      </Dialog>
+
+      <ItemOptionsDialog item={picking} groups={menu?.addon_groups ?? []} source={source} onClose={() => setPicking(null)} onAdd={addLine} />
+
+      {order && (
+        <SettleDialog open={settling} order={order} bill={menu?.bill ?? { title: '', footer: '', address: '', phone: '', fssai: '', review_url: '' }} tableName={tableName}
+          onClose={() => setSettling(false)} onError={onError} onChanged={loadOrder}
+          onDone={(closed) => { setSettling(false); if (closed) onBack(order.id); else loadOrder(); }} />
+      )}
+    </>
+  );
+  const dir = useCustomers();
+  const knownCustomer = dir?.customers.find((c) => c.phone === cleanPhone(order?.customer_phone || customer.phone));
+  async function saveCustomer() {
+    if (!order) return;
+    const digits = customer.phone.replace(/\D/g, '');
+    if (digits && digits.length < 10) { toast.error('Enter a 10-digit phone number'); return; }
+    if (!digits && !customer.name.trim()) return;
+    try {
+      const res = await posApi<{ order: OrderRow }>(`/api/pos/orders/${order.id}`, {
+        method: 'PATCH', body: JSON.stringify({ action: 'update', customer_name: customer.name || undefined, customer_phone: digits || undefined }),
+      });
+      setOrder(res.order); setCustomer({ name: '', phone: '' }); toast.success('Customer saved on this bill');
+    } catch (e) { onError(e); }
+  }
+
+  if (wide) return (
+    <main className="h-[100dvh] flex flex-col bg-stone-50 overflow-hidden">
+      <header className="shrink-0 bg-white border-b px-3 py-2 flex items-center gap-2">
+        <button onClick={() => onBack()} className="p-2" aria-label="Back to tables"><ArrowLeft className="w-5 h-5" /></button>
+        <h1 className="font-bold text-lg truncate flex-1">{title}{order && <span className="text-muted-foreground font-normal"> · Bill #{order.bill_no}</span>}
+          {!onlineHint && <span className="ml-2 text-xs text-red-600 font-normal">Offline — orders save on this device</span>}</h1>
+        <QuickNav compact onTables={() => onBack()} className="shrink-0" />
+        {order && <Button size="sm" variant="outline" onClick={() => setMoving(true)} aria-label="Move table"><ArrowRightLeft className="w-4 h-4 mr-1" /> Move</Button>}
+      </header>
+      <div className="flex-1 min-h-0 grid grid-cols-[minmax(150px,13%)_minmax(0,1fr)_minmax(340px,32%)]">
+        {/* Left: categories */}
+        <nav className="border-r bg-white overflow-y-auto py-2" aria-label="Categories">
+          {[{ id: 'all', name: 'All items' }, ...(menu?.categories ?? [])].map((c) => (
+            <button key={c.id} onClick={() => { setCat(c.id); setQ(''); }}
+              className={cn('w-full text-left px-3 py-2.5 text-sm border-l-4 leading-tight', cat === c.id ? 'border-primary bg-primary/10 font-semibold' : 'border-transparent hover:bg-stone-50')}>
+              {c.name}
+            </button>
+          ))}
+        </nav>
+        {/* Middle: items */}
+        <section className="min-w-0 overflow-y-auto">
+          <div className="sticky top-0 z-10 bg-stone-50 p-3">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search item / मराठी / code"
+                className="w-full rounded-lg border bg-white pl-9 pr-8 py-2 text-sm" />
+              {q && <button className="absolute right-2 top-1/2 -translate-y-1/2" onClick={() => setQ('')} aria-label="Clear search"><X className="w-4 h-4" /></button>}
+            </div>
+          </div>
+          {!menu && <p className="p-4 text-center text-muted-foreground text-sm">Loading menu…</p>}
+          <div className="pb-4">{menuList('px-3 grid grid-cols-3 xl:grid-cols-4 gap-2')}</div>
+        </section>
+        {/* Right: customer · bill · send */}
+        <aside className="border-l bg-white flex flex-col min-h-0">
+          <div className={cn('shrink-0 p-3 border-b space-y-2', !order?.customer_phone && !customer.phone && 'bg-amber-50')}>
+            {order?.customer_phone ? (
+              <div className="text-sm">
+                <p className="font-semibold">{order.customer_name || 'Customer'} · {order.customer_phone}</p>
+                {knownCustomer && <p className="text-xs text-muted-foreground">Regular · {knownCustomer.visits} visit{knownCustomer.visits === 1 ? '' : 's'}{dir?.loyalty.enabled ? ` · 🎁 ${knownCustomer.balance} points` : ''}</p>}
+              </div>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-amber-900">📱 Ask: “May I have your mobile number for points &amp; rewards?”</p>
+                <TakeawayCustomer value={customer} onChange={setCustomer} />
+                {order && (customer.phone || customer.name) && <Button size="sm" variant="outline" onClick={saveCustomer}>Save customer on this bill</Button>}
+              </>
+            )}
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+            {loadingOrder && !order && <p className="text-sm text-muted-foreground">Loading order…</p>}
+            {rounds.map(([round, lines]) => (
+              <div key={round}>
+                <p className="text-[11px] font-semibold text-muted-foreground uppercase">KOT {round} · sent</p>
+                {lines.map((l) => (
+                  <div key={l.id} className="flex items-center gap-2 py-1 border-b last:border-0 text-sm">
+                    <span className={cn('flex-1 min-w-0 truncate', l.kot_status === 'cancelled' && 'line-through text-muted-foreground')}>
+                      {l.qty} × {l.name}{l.variation_name && l.variation_name !== 'Regular' ? ` (${l.variation_name})` : ''}
+                    </span>
+                    <span className={cn('text-[10px] px-2 py-0.5 rounded-full font-medium', STATUS_STYLE[l.kot_status])}>{l.kot_status}</span>
+                    <span className="w-14 text-right">{l.kot_status === 'cancelled' ? '' : rupee(Number(l.price) * l.qty)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+            {cart.length > 0 && (
+              <div>
+                <p className="text-[11px] font-semibold text-primary uppercase">New — not sent yet</p>
+                {cart.map((l, idx) => (
+                  <div key={idx} className="py-1.5 border-b last:border-0">
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button aria-label="Less" className="h-7 w-7 rounded-full border flex items-center justify-center"
+                          onClick={() => setCart((c) => c.flatMap((x, i) => (i !== idx ? [x] : x.qty > 1 ? [{ ...x, qty: x.qty - 1 }] : [])))}><Minus className="w-3.5 h-3.5" /></button>
+                        <span className="w-5 text-center font-bold text-sm">{l.qty}</span>
+                        <button aria-label="More" className="h-7 w-7 rounded-full border flex items-center justify-center"
+                          onClick={() => setCart((c) => c.map((x, i) => (i === idx ? { ...x, qty: Math.min(99, x.qty + 1) } : x)))}><Plus className="w-3.5 h-3.5" /></button>
+                      </div>
+                      <div className="flex-1 min-w-0 leading-tight text-sm">
+                        <p className="font-medium truncate">{l.item.name}</p>
+                        {(l.variation_name || l.addons.length > 0) && <p className="text-xs text-muted-foreground truncate">{[l.variation_name, l.addons.map((a) => a.name).join(', ')].filter(Boolean).join(' · ')}</p>}
+                      </div>
+                      <span className="text-sm w-14 text-right">{rupee(l.unit * l.qty)}</span>
+                      <button aria-label={`Note for ${l.item.name}`} onClick={() => setNoteOpen((n) => (n === idx ? null : idx))}
+                        className={cn('h-7 w-7 rounded-full flex items-center justify-center', l.note ? 'bg-amber-100 text-amber-800' : 'text-muted-foreground')}><StickyNote className="w-3.5 h-3.5" /></button>
+                      <button aria-label={`Remove ${l.item.name}`} onClick={() => setCart((c) => c.filter((_, i) => i !== idx))}
+                        className="h-7 w-7 rounded-full flex items-center justify-center text-red-600"><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                    {(noteOpen === idx || l.note) && (
+                      <input autoFocus={noteOpen === idx} className="mt-1 w-full rounded border px-2 py-1 text-sm" placeholder="Note for kitchen" maxLength={200}
+                        value={l.note} onChange={(e) => setCart((c) => c.map((x, i) => (i === idx ? { ...x, note: e.target.value } : x)))} />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            {!order && !cart.length && !loadingOrder && <p className="text-sm text-muted-foreground text-center pt-8">Tap items on the left to start the order.</p>}
+          </div>
+          <div className="shrink-0 border-t p-3 space-y-2">
+            {order && <div className="flex justify-between text-sm"><span>Bill so far</span><span className="font-semibold">{rupee(order.total)}</span></div>}
+            {cart.length > 0 && <div className="flex justify-between text-sm"><span>New items</span><span className="font-semibold">{rupee(cartTotal)}</span></div>}
+            <Button className="w-full h-12 text-base" disabled={sending || !cart.length} onClick={sendKot}>
+              <ChefHat className="w-5 h-5 mr-2" /> {sending ? 'Sending…' : cart.length ? `Send KOT · ${cartCount} item${cartCount > 1 ? 's' : ''}` : 'Send KOT'}
+            </Button>
+            {order && (
+              <Button variant="outline" className="w-full h-11" onClick={() => setSettling(true)}><Receipt className="w-4 h-4 mr-1" /> Bill · {rupee(order.total)}</Button>
+            )}
+          </div>
+        </aside>
+      </div>
+      {dialogs}
+    </main>
+  );
+
   return (
     <main className="min-h-screen bg-stone-50 pb-28">
       <header className="sticky top-0 z-20 bg-white border-b px-3 py-3 flex items-center gap-2">
@@ -418,41 +622,7 @@ function OrderScreen({
       </div>
 
       {!menu && <p className="p-4 text-center text-muted-foreground text-sm">Loading menu…</p>}
-      {(() => {
-        const tile = (i: MenuItem) => {
-          const inCart = cart.filter((l) => l.item.id === i.id).reduce((s, l) => s + l.qty, 0);
-          return (
-            <button key={i.id} onClick={() => addSimple(i)} disabled={!i.in_stock}
-              className={cn('relative rounded-xl border bg-white p-3 text-left min-h-[72px] active:scale-[0.98] transition',
-                !i.in_stock && 'opacity-40', inCart > 0 && 'border-primary ring-1 ring-primary')}>
-              <span className={cn('absolute top-2 right-2 h-3 w-3 border flex items-center justify-center', i.food_type === 'veg' ? 'border-green-600' : 'border-red-600')}>
-                <span className={cn('h-1.5 w-1.5 rounded-full', i.food_type === 'veg' ? 'bg-green-600' : 'bg-red-600')} />
-              </span>
-              <p className="text-sm font-medium pr-4 leading-tight">{i.name}</p>
-              {i.name_mr && <p className="text-sm text-stone-700 leading-tight mt-0.5">{i.name_mr}</p>}
-              <p className="text-xs text-muted-foreground mt-1">
-                {i.variations.length > 1 ? `from ${rupee(fromPrice(i, source))}` : rupee(fromPrice(i, source))}{!i.in_stock && ' · out of stock'}
-              </p>
-              {inCart > 0 && <span className="absolute bottom-2 right-2 text-xs font-bold text-primary">×{inCart}</span>}
-            </button>
-          );
-        };
-        const grid = 'px-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2';
-        // "All" without a search: sectioned like the printed menu card.
-        if (cat === 'all' && !q.trim() && menu) {
-          return menu.categories.map((c) => {
-            const list = items.filter((i) => i.category_id === c.id);
-            if (!list.length) return null;
-            return (
-              <section key={c.id} className="mb-4">
-                <h3 className="px-3 pb-2 text-xs font-bold uppercase tracking-wide text-muted-foreground">{c.name}</h3>
-                <div className={grid}>{list.map(tile)}</div>
-              </section>
-            );
-          });
-        }
-        return <div className={grid}>{items.map(tile)}</div>;
-      })()}
+      {menuList('px-3 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2')}
 
       {/* Cart bar → review screen (captain repeats the order to the customer before it goes to the kitchen) */}
       {cart.length > 0 && (
@@ -519,43 +689,21 @@ function OrderScreen({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={moving} onOpenChange={setMoving}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>Move bill #{order?.bill_no} to…</DialogTitle></DialogHeader>
-          <p className="text-sm text-muted-foreground -mt-2">All items, KOTs and the bill move together. {tableName ? `Table ${tableName} becomes free.` : ''}</p>
-          {(floor?.areas ?? []).map((a) => {
-            const busy = new Set((floor?.open_orders ?? []).map((o) => o.table_id));
-            const free = (floor?.tables ?? []).filter((t) => t.area_id === a.id && t.id !== tableId);
-            if (!free.length) return null;
-            return (
-              <div key={a.id}>
-                <p className="text-sm font-semibold text-muted-foreground mb-1">{a.name}</p>
-                <div className="grid grid-cols-4 gap-2">
-                  {free.map((t) => {
-                    const taken = busy.has(t.id);
-                    return (
-                      <button key={t.id} disabled={taken || moveBusy} onClick={() => moveTo(t)}
-                        className={cn('h-14 rounded-xl border-2 font-bold', taken ? 'border-stone-200 text-stone-300' : 'border-stone-900 active:bg-stone-100')}>
-                        {t.name}{taken && <span className="block text-[10px] font-normal">occupied</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </DialogContent>
-      </Dialog>
-
-      <ItemOptionsDialog item={picking} groups={menu?.addon_groups ?? []} source={source} onClose={() => setPicking(null)} onAdd={addLine} />
-
-      {order && (
-        <SettleDialog open={settling} order={order} bill={menu?.bill ?? { title: '', footer: '', address: '', phone: '', fssai: '', review_url: '' }} tableName={tableName}
-          onClose={() => setSettling(false)} onError={onError} onChanged={loadOrder}
-          onDone={(closed) => { setSettling(false); if (closed) onBack(order.id); else loadOrder(); }} />
-      )}
+      {dialogs}
     </main>
   );
+}
+
+/** Laptop / landscape tablet: three-column order screen (categories · items · bill). */
+function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const on = () => setWide(mq.matches);
+    on(); mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return wide;
 }
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
@@ -574,6 +722,7 @@ function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError, 
   onClose: () => void; onDone: (closed: boolean) => void; onError: (e: unknown) => void; onChanged: () => Promise<void> | void;
 }) {
   const [qtyBusy, setQtyBusy] = useState<string | null>(null);
+  const [askedPhone, setAskedPhone] = useState(false);
   /** Final +/− on the bill. Fewer asks for a reason; the removed part is kept as a cancelled line. */
   async function changeQty(l: OrderItemRow, qty: number) {
     let reason: string | undefined;
@@ -638,6 +787,13 @@ function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError, 
 
   async function settle() {
     if (phone && phone.replace(/\D/g, '').length < 10) { toast.error('Enter a 10-digit phone number or leave it blank'); return; }
+    // Not mandatory, but always ask once before closing a bill without a number.
+    if (!phone.trim() && !askedPhone && mode !== 'due') {
+      setAskedPhone(true);
+      toast('📱 Ask the customer for their mobile number — or tap again to continue without it');
+      document.getElementById('settle-customer')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     if (mode === 'due' && (!name.trim() || phone.replace(/\D/g, '').length < 10)) { toast.error('For a due bill, enter the customer’s name and mobile number'); return; }
     setBusy(true);
     try {
@@ -729,8 +885,11 @@ function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError, 
           <div className="flex justify-between text-lg font-bold"><span>Total</span><span>{rupee(total)}</span></div>
         </div>
 
-        <CustomerPicker name={name} phone={phone} customers={dir?.customers} showBalance={!!cfg?.enabled}
-          onChange={(v) => { setName(v.name); setPhone(v.phone); setRedeem(0); }} />
+        <div id="settle-customer" className={cn('rounded-lg p-2 -mx-2 space-y-1', !phone.trim() && (askedPhone ? 'bg-amber-100 ring-2 ring-amber-400' : 'bg-amber-50'))}>
+          {!phone.trim() && <p className="text-xs font-semibold text-amber-900">📱 Ask: “May I have your mobile number for points &amp; rewards?”</p>}
+          <CustomerPicker name={name} phone={phone} customers={dir?.customers} showBalance={!!cfg?.enabled}
+            onChange={(v) => { setName(v.name); setPhone(v.phone); setRedeem(0); }} />
+        </div>
 
         {cfg?.enabled && known && (
           <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm">
@@ -790,7 +949,7 @@ function SettleDialog({ open, order, bill, tableName, onClose, onDone, onError, 
         )}
 
         <Button className="h-12" disabled={busy || lines.length === 0 || (mode === 'split' && (cashN <= 0 || cashN >= total))} onClick={settle}>
-          {busy ? 'Saving…' : mode === 'due' ? `Save as due · ${rupee(total)}` : `Mark paid · ${rupee(total)}`}
+          {busy ? 'Saving…' : mode === 'due' ? `Save as due · ${rupee(total)}` : !phone.trim() && askedPhone ? `Continue without number · ${rupee(total)}` : `Mark paid · ${rupee(total)}`}
         </Button>
         <button className="text-sm text-red-600" disabled={busy} onClick={cancelOrder}>Cancel whole order</button>
       </DialogContent>
