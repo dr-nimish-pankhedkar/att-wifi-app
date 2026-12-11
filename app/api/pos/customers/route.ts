@@ -27,9 +27,17 @@ export async function GET(request: NextRequest) {
     for (const b of data ?? []) balances.set(b.customer_id, Number(b.balance));
     if (!data || data.length < 1000) break;
   }
+  // Unpaid dues per customer: new POS due bills + dues carried over from PetPooja.
+  const dues = new Map<string, number>();
+  const [{ data: d1 }, { data: d2 }] = await Promise.all([
+    supabase.from('orders').select('customer_id, total').eq('status', 'settled').eq('payment_mode', 'due').is('due_paid_at', null).not('customer_id', 'is', null),
+    supabase.from('pos_opening_dues').select('customer_id, amount').is('paid_at', null).not('customer_id', 'is', null),
+  ]);
+  for (const r of d1 ?? []) dues.set(r.customer_id, (dues.get(r.customer_id) ?? 0) + Number(r.total));
+  for (const r of d2 ?? []) dues.set(r.customer_id, (dues.get(r.customer_id) ?? 0) + Number(r.amount));
   const loyalty = await getLoyaltyConfig(supabase);
   return NextResponse.json({
     loyalty,
-    customers: all.map((c) => ({ id: c.id, phone: c.phone, name: c.name, visits: c.visits, total_spent: Number(c.total_spent), last_visit_at: c.last_visit_at, balance: balances.get(c.id) ?? 0 })),
+    customers: all.map((c) => ({ id: c.id, phone: c.phone, name: c.name, visits: c.visits, total_spent: Number(c.total_spent), last_visit_at: c.last_visit_at, balance: balances.get(c.id) ?? 0, due: dues.get(c.id) ?? 0 })),
   });
 }

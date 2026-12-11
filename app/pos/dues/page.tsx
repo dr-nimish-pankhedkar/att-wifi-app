@@ -12,7 +12,7 @@ import { rupee } from '@/lib/pos/types';
 import { cn } from '@/lib/utils';
 
 interface Due {
-  id: string; bill_no: number; customer_name: string | null; customer_phone: string | null; total: number; settled_at: string;
+  id: string; opening?: boolean; bill_no: number | string; customer_name: string | null; customer_phone: string | null; total: number; settled_at: string;
   due_paid_at: string | null; due_paid_mode: 'cash' | 'upi' | null;
   pos_tables: { name: string } | null; settled_by_profile: { name: string } | null; due_paid_by_profile: { name: string } | null;
 }
@@ -40,7 +40,7 @@ export default function DuesPage() {
   async function collect(d: Due, mode: 'cash' | 'upi') {
     if (!confirm(`${d.customer_name ?? 'Customer'} paid ${rupee(Number(d.total))} by ${mode === 'cash' ? 'cash' : 'UPI'}?`)) return;
     setBusy(d.id);
-    try { await posApi('/api/pos/dues', { method: 'POST', body: JSON.stringify({ order_id: d.id, mode }) }); toast.success('Due marked paid'); load(); }
+    try { await posApi('/api/pos/dues', { method: 'POST', body: JSON.stringify({ order_id: d.id, mode, opening: !!d.opening }) }); toast.success('Due marked paid'); load(); }
     catch (e) { toast.error((e as Error).message); } finally { setBusy(null); }
   }
 
@@ -48,7 +48,7 @@ export default function DuesPage() {
   if (!session) return <PosLogin title="Dues" subtitle="Enter your PIN" onLogin={setSess} />;
 
   const term = q.trim().toLowerCase();
-  const dues = (data?.dues ?? []).filter((d) => !term || d.customer_name?.toLowerCase().includes(term) || d.customer_phone?.includes(term) || String(d.bill_no) === term);
+  const dues = (data?.dues ?? []).filter((d) => !term || d.customer_name?.toLowerCase().includes(term) || d.customer_phone?.includes(term) || String(d.bill_no).toLowerCase() === term);
   const outstanding = (data?.dues ?? []).reduce((a, d) => a + Number(d.total), 0);
   const today = data?.collected_today ?? [];
   const tCash = today.filter((d) => d.due_paid_mode === 'cash').reduce((a, d) => a + Number(d.total), 0);
@@ -77,7 +77,7 @@ export default function DuesPage() {
                   <div className="min-w-0">
                     <p className="font-semibold truncate">{d.customer_name ?? 'No name'}</p>
                     <p className="text-xs text-muted-foreground">
-                      {d.customer_phone && <a className="underline" href={`tel:${d.customer_phone}`}>{d.customer_phone}</a>} · Bill #{d.bill_no}{d.pos_tables ? ` · ${d.pos_tables.name}` : ''} · {ago(d.settled_at)}
+                      {d.customer_phone && <a className="underline" href={`tel:${d.customer_phone}`}>{d.customer_phone}</a>} · {d.opening ? `Old PetPooja bill ${d.bill_no}` : `Bill #${d.bill_no}`}{d.pos_tables ? ` · ${d.pos_tables.name}` : ''} · {ago(d.settled_at)}
                       {d.settled_by_profile?.name ? ` · by ${d.settled_by_profile.name}` : ''}
                     </p>
                   </div>

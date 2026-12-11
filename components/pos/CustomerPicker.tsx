@@ -5,7 +5,7 @@ import { posApi } from '@/lib/pos/client';
 import type { LoyaltyConfig } from '@/lib/pos/loyalty';
 import { cn } from '@/lib/utils';
 
-export interface Customer { id: string; phone: string; name: string | null; visits: number; balance: number }
+export interface Customer { id: string; phone: string; name: string | null; visits: number; balance: number; due?: number }
 
 /* In-memory customer directory (never written to the device's storage). */
 let cache: { at: number; customers: Customer[]; loyalty: LoyaltyConfig } | null = null;
@@ -86,6 +86,7 @@ export default function CustomerPicker({ name, phone, onChange, customers, showB
       {phone.replace(/\D/g, '').length === 10 && (
         <p className={cn('text-xs mt-1', exact ? 'text-green-700' : 'text-muted-foreground')}>
           {exact ? `Returning customer · ${exact.visits} visit${exact.visits === 1 ? '' : 's'}${showBalance ? ` · 🎁 ${exact.balance} points` : ''}` : 'New customer — will be saved on payment'}
+          {exact && (exact.due ?? 0) > 0 && <span className="block font-semibold text-red-700">⚠ Unpaid due: ₹{Math.round(exact.due ?? 0).toLocaleString('en-IN')} — collect from the Dues tab</span>}
         </p>
       )}
     </div>
