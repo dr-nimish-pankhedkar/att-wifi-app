@@ -55,7 +55,7 @@ export async function buildSalesReport(supabase: SupabaseClient, date: string): 
   const dayOfMonth = Number(date.slice(8));
   const lmSameDayEnd = shiftDate(lmStart, dayOfMonth);
 
-  const [{ settled, cancelled, open }, prev, wk, mtdRes, lmRes, menu, st, dues, duesOpen, rewards] = await Promise.all([
+  const [{ settled, cancelled, open }, prev, wk, mtdRes, lmRes, menu, st, dues, duesOpen, rewards, oldOpen, oldPaid] = await Promise.all([
     ordersFor(supabase, from, to),
     supabase.from('orders').select('total').eq('status', 'settled').gte('settled_at', startIST(shiftDate(date, -1))).lt('settled_at', from),
     supabase.from('orders').select('total').eq('status', 'settled').gte('settled_at', startIST(shiftDate(date, -7))).lt('settled_at', startIST(shiftDate(date, -6))),
@@ -66,6 +66,8 @@ export async function buildSalesReport(supabase: SupabaseClient, date: string): 
     supabase.from('orders').select('total, due_paid_mode').eq('payment_mode', 'due').gte('due_paid_at', from).lt('due_paid_at', to),
     supabase.from('orders').select('total').eq('status', 'settled').eq('payment_mode', 'due').is('due_paid_at', null),
     supabase.from('customer_rewards').select('id', { count: 'exact', head: true }).gte('created_at', from).lt('created_at', to),
+    supabase.from('pos_opening_dues').select('amount').is('paid_at', null),
+    supabase.from('pos_opening_dues').select('amount, paid_mode').gte('paid_at', from).lt('paid_at', to),
   ]);
   const alertMin = n(st.data?.kot_alert_minutes) || 20;
   const catOf = new Map<string, string>();
@@ -125,10 +127,10 @@ export async function buildSalesReport(supabase: SupabaseClient, date: string): 
     date, bills, net, gross, discount, pointsUsed, avgBill: bills ? Math.round(net / bills) : 0,
     cash: sum(paidNow, (o) => n(o.cash_amount)), upi: sum(paidNow, (o) => n(o.upi_amount)),
     dueGiven: sum(due, (o) => n(o.total)), dueBills: due.length,
-    duesCollected: sum(dues.data ?? [], (o) => n(o.total)),
-    duesCollectedCash: sum((dues.data ?? []).filter((o) => o.due_paid_mode === 'cash'), (o) => n(o.total)),
-    duesCollectedUpi: sum((dues.data ?? []).filter((o) => o.due_paid_mode === 'upi'), (o) => n(o.total)),
-    duesOutstanding: sum(duesOpen.data ?? [], (o) => n(o.total)),
+    duesCollected: sum(dues.data ?? [], (o) => n(o.total)) + sum(oldPaid.data ?? [], (o) => n(o.amount)),
+    duesCollectedCash: sum((dues.data ?? []).filter((o) => o.due_paid_mode === 'cash'), (o) => n(o.total)) + sum((oldPaid.data ?? []).filter((o) => o.paid_mode === 'cash'), (o) => n(o.amount)),
+    duesCollectedUpi: sum((dues.data ?? []).filter((o) => o.due_paid_mode === 'upi'), (o) => n(o.total)) + sum((oldPaid.data ?? []).filter((o) => o.paid_mode === 'upi'), (o) => n(o.amount)),
+    duesOutstanding: sum(duesOpen.data ?? [], (o) => n(o.total)) + sum(oldOpen.data ?? [], (o) => n(o.amount)),
     dineIn: settled.filter((o) => o.source === 'dine_in').length, takeaway: settled.filter((o) => o.source === 'takeaway').length,
     cancelled: cancelled.map((o) => ({ bill_no: o.bill_no, total: n(o.subtotal), reason: o.cancel_reason })),
     openBills: open.map((o) => ({ bill_no: o.bill_no, total: n(o.total) })),

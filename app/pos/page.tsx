@@ -486,6 +486,7 @@ function OrderScreen({
               <div className="text-sm">
                 <p className="font-semibold">{order.customer_name || 'Customer'} · {order.customer_phone}</p>
                 {knownCustomer && <p className="text-xs text-muted-foreground">Regular · {knownCustomer.visits} visit{knownCustomer.visits === 1 ? '' : 's'}{dir?.loyalty.enabled ? ` · 🎁 ${knownCustomer.balance} points` : ''}</p>}
+                {knownCustomer && (knownCustomer.due ?? 0) > 0 && <p className="text-xs font-semibold text-red-700">⚠ Unpaid due ₹{Math.round(knownCustomer.due ?? 0).toLocaleString('en-IN')}</p>}
               </div>
             ) : (
               <>
