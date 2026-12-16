@@ -27,6 +27,9 @@ type Target = { kind: 'table'; table: PosTable } | { kind: 'source'; source: Ord
 const CACHE_MENU = 'pos.cache.menu';
 const CACHE_FLOOR = 'pos.cache.floor';
 const cacheGet = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? 'null'); } catch { return null; } };
+/** Only accept a menu / floor that has the lists the screens draw from; anything else is ignored. */
+const okMenu = (m: unknown): m is Menu => !!m && Array.isArray((m as Menu).categories) && Array.isArray((m as Menu).items);
+const okFloor = (f: unknown): f is Floor => !!f && Array.isArray((f as Floor).areas) && Array.isArray((f as Floor).tables) && Array.isArray((f as Floor).open_orders);
 const cacheSet = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
 
 const STATUS_STYLE: Record<string, string> = {
@@ -45,8 +48,9 @@ export default function CaptainPage() {
 
   useEffect(() => {
     setSess(getSession());
-    setMenu(cacheGet<Menu>(CACHE_MENU));
-    setFloor(cacheGet<Floor>(CACHE_FLOOR));
+    const cm = cacheGet<Menu>(CACHE_MENU), cf = cacheGet<Floor>(CACHE_FLOOR);
+    setMenu(okMenu(cm) ? cm : null);
+    setFloor(okFloor(cf) ? cf : null);
     setQueueState(getQueue());
     setOnline(navigator.onLine);
     setBooted(true);
@@ -61,7 +65,10 @@ export default function CaptainPage() {
   const refresh = useCallback(async () => {
     try {
       const [m, f] = await Promise.all([posApi<Menu>('/api/pos/menu'), posApi<Floor>('/api/pos/floor')]);
-      setMenu(m); setFloor(f); cacheSet(CACHE_MENU, m); cacheSet(CACHE_FLOOR, f); setOnline(true);
+      if (okMenu(m)) { setMenu(m); cacheSet(CACHE_MENU, m); }
+      if (okFloor(f)) { setFloor(f); cacheSet(CACHE_FLOOR, f); }
+      if (!okMenu(m) || !okFloor(f)) { setOnline(false); return; }
+      setOnline(true);
     } catch (e) { handleErr(e); }
   }, [handleErr]);
 

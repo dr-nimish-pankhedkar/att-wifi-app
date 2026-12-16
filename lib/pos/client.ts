@@ -56,8 +56,10 @@ export async function posApi<T = unknown>(url: string, init: RequestInit = {}): 
     headers: { 'Content-Type': 'application/json', ...(s ? { 'x-pos-session': s.token } : {}), ...(init.headers ?? {}) },
   });
   if (res.status === 401) { setSession(null); throw new SessionExpired('Please log in again'); }
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `Request failed (${res.status})`);
+  // A Wi-Fi login page or hotspot error can come back as 200 with HTML: treat it as no network, never as data.
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error((data as { error?: string } | null)?.error ?? `Request failed (${res.status})`);
+  if (data === null) throw new TypeError('Failed to fetch: the server reply was not readable');
   return data as T;
 }
 
